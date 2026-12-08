@@ -1,0 +1,104 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="UOF Architecture" id="uof-arch">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <!-- ============ 输入 ============ -->
+        <mxCell id="in" value="&lt;b&gt;输入（S1 oracle 上界）&lt;/b&gt;&lt;br&gt;history occupancy T=4&lt;br&gt;(200,200,16) × 18 one-hot&lt;br&gt;camera visibility mask&lt;br&gt;future GT G_k (k=1..4)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbe7f3;strokeColor=#333333;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="30" y="50" width="240" height="130" as="geometry"/>
+        </mxCell>
+
+        <!-- ============ 感知分支 ============ -->
+        <mxCell id="enc" value="&lt;b&gt;TemporalEncoder&lt;/b&gt;&lt;br&gt;(T,C,X,Y,Z) + mask → feat (C',X,Y,Z)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbe7f3;strokeColor=#333333;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="330" y="50" width="260" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="head" value="&lt;b&gt;UnknownHead&lt;/b&gt;&lt;br&gt;4-state logits → p_unk = softmax(·)[3]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbe7f3;strokeColor=#333333;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="330" y="140" width="260" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="unc" value="&lt;b&gt;PerceptionUncertainty&lt;/b&gt;（可训练）&lt;br&gt;ρ：区域感知风险（体素级）&lt;br&gt;m：场景运动统计 (L=2C'+2)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="330" y="230" width="260" height="85" as="geometry"/>
+        </mxCell>
+
+        <!-- ============ 区域提取 ============ -->
+        <mxCell id="reg" value="&lt;b&gt;区域提取&lt;/b&gt;&lt;br&gt;p_unk &gt; 0.5 → 0.3 fallback&lt;br&gt;→ argmax 投票；min_voxels=8&lt;br&gt;→ crops {bbox, mask_local}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbe7f3;strokeColor=#333333;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="640" y="50" width="260" height="100" as="geometry"/>
+        </mxCell>
+
+        <!-- ============ 目标潜变量 ============ -->
+        <mxCell id="renc" value="&lt;b&gt;RegionEncoder&lt;/b&gt;（区域 × horizon）&lt;br&gt;(crops, G_k) → z1 ∈ (-1,1)^d (tanh)&lt;br&gt;端到端可微的未来占据压缩" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="640" y="190" width="260" height="90" as="geometry"/>
+        </mxCell>
+
+        <!-- ============ 条件构造 ============ -->
+        <mxCell id="cond" value="&lt;b&gt;条件 c = [ρ̄_r, m, k/T_fut]&lt;/b&gt;&lt;br&gt;FiLM 注入；第 3 标量槽 = horizon_fraction&lt;br&gt;（感知 与 运动 解耦后拼接）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="640" y="320" width="260" height="85" as="geometry"/>
+        </mxCell>
+
+        <!-- ============ CFM ============ -->
+        <mxCell id="cfm" value="&lt;b&gt;条件流匹配（逐区域、逐 horizon）&lt;/b&gt;&lt;br&gt;训练：z0 ~ U(-1,1)^d  →  v_θ(z,t | c)  ⇒  OT 损失 L_fm&lt;br&gt;推理：Euler 8 步采样 → ẑ_k（可采 K 样本做 cov/div）&lt;br&gt;防护：z1 归一化 · CFM 臂 lr×0.1 · fm clamp · 早停选优" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="330" y="470" width="620" height="120" as="geometry"/>
+        </mxCell>
+
+        <!-- ============ 损失 ============ -->
+        <mxCell id="loss" value="&lt;b&gt;损失&lt;/b&gt;&lt;br&gt;L = λ_fm·L_fm + λ_occ·L_occ&lt;br&gt;+ λ_temp·L_temp + λ_geo·L_geo&lt;br&gt;+ λ_unc·L_unc + λ_cls·L_cls" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="30" y="470" width="240" height="120" as="geometry"/>
+        </mxCell>
+
+        <!-- ============ 解码 + 输出 ============ -->
+        <mxCell id="dec" value="&lt;b&gt;Decoder&lt;/b&gt;&lt;br&gt;z → 区域体素 logits&lt;br&gt;→ combine 到 (X,Y,Z)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbe7f3;strokeColor=#333333;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="330" y="650" width="300" height="85" as="geometry"/>
+        </mxCell>
+        <mxCell id="out" value="&lt;b&gt;输出&lt;/b&gt;&lt;br&gt;未来未知占据 (k=1..4)&lt;br&gt;+ 感知不确定性（校准分箱）&lt;br&gt;+ 四态当前帧分类" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbe7f3;strokeColor=#333333;fontSize=11;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="700" y="650" width="300" height="85" as="geometry"/>
+        </mxCell>
+
+        <!-- ============ 图例 ============ -->
+        <mxCell id="legend" value="&lt;b&gt;图例&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#2f6fd6&quot;&gt;■ 蓝：数据 / 特征流&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#82b366&quot;&gt;■ 绿：生成核心（区域潜变量 + CFM）&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#d79b00&quot;&gt;■ 橙：解耦不确定性路径（我们的重点）&lt;/font&gt;&lt;br&gt;虚线：条件 / 监督信号" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;verticalAlign=middle;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="60" width="260" height="150" as="geometry"/>
+        </mxCell>
+
+        <!-- ============ 连线 ============ -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="in" target="enc">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="enc" target="head">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="head" target="unc">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e4" value="p_unk" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="head" target="reg">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="reg" target="renc">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e6" value="z1（目标）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="renc" target="cfm">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d79b00;strokeWidth=2;dashed=1;" edge="1" parent="1" source="unc" target="cond">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e8" value="ρ̄, m" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#d79b00;strokeWidth=2;dashed=1;" edge="1" parent="1" source="cond" target="cfm">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e9" value="L_fm" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#b85450;strokeWidth=2;dashed=1;" edge="1" parent="1" source="loss" target="cfm">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="cfm" target="dec">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e11" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="dec" target="out">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <!-- ============ 关键设计标注 ============ -->
+        <mxCell id="note" value="&lt;b&gt;核心设计（可写进 PPT/论文）&lt;/b&gt;&lt;br&gt;① 区域级稀疏生成：只为「未知区域」建模，避免 200³ 全网格生成&lt;br&gt;② 解耦条件：ρ（看得清吗）× m（场景多动态）× k/T_fut（时间）&lt;br&gt;③ 目标端 z1 由 GT 未来压缩 → 闭式 OT 训练，推理 Euler 采样&lt;br&gt;④ 四态标签统一感知与预测：free / bg / known_thing / unknown_thing" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;verticalAlign=top;align=left;spacingLeft=8;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="30" y="700" width="970" height="110" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
