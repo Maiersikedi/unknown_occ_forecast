@@ -105,8 +105,10 @@ def main(argv=None) -> int:
     model = UOFTrainableModel(cfg).to(device)
     if args.resume:
         _ck = torch.load(args.resume, map_location="cpu", weights_only=False)
-        model.load_state_dict(_ck["state_dict"])
-        print(f"[train] resumed weights from {args.resume}")
+        # strict=False：兼容 G3 回归头（reg_head 为新参数）等结构差异
+        _missing, _unexpected = model.load_state_dict(_ck["state_dict"], strict=False)
+        print(f"[train] resumed weights from {args.resume} "
+              f"(missing={len(_missing)} unexpected={len(_unexpected)})")
     feature_cache = FeatureCache(
         int(cfg.get("T", 4)), int(cfg.get("C", 18)),
         int(cfg.get("feature_cache", 64)))

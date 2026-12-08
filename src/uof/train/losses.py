@@ -221,6 +221,8 @@ def _scene_losses(
         per["logits4"],
         torch.from_numpy(np.asarray(sc.unknown_gt, dtype=bool)).to(device),
         torch.from_numpy(np.asarray(sc.mask_camera, dtype=bool)).to(device),
+        mode=str(cfg.get("unc_loss_mode", "mse")),
+        tau=float(cfg.get("unc_error_tau", 0.1)),
     )
     cls_l = _cls_loss(
         per["logits4"],
@@ -233,6 +235,7 @@ def _scene_losses(
     occ = zero.clone()
     temp = zero.clone()
     crops: List[dict] = []
+    forecast_mode = str(cfg.get("forecast_mode", "flow"))
     if per["n_regions"] > 0:
         crops = per["crops"]
         grid_cfg = {"grid_size": tuple(sc.semantics.shape), "mask_by_region": False}
@@ -244,17 +247,27 @@ def _scene_losses(
             c_b = make_horizon_cond(
                 crops, per["motion_feat"], k, T_fut, int(cfg["latent"]), device
             )
-            if bool(cfg.get("z1_norm", False)):
-                # z1 被 tanh 归一化到 (-1,1)^d：z0 同取 U(-1,1) 避免分布错配，
-                # CFM 目标 v_target = z1 - z0 ∈ (-2,2) 保持有界（§C3 配方 1）。
-                z0 = 2.0 * torch.rand_like(z1) - 1.0
+            if forecast_mode == "regression":
+                # G3 确定性回归：z_hat = MLP(c) 直接回归 z1（目标 detach），
+                # 解码用 z_hat；替代 flow matching 的 OT 损失（键名沿用 fm）。
+                z_hat = model.reg_head(c_b)
+                reg = torch.mean((z_hat - z1.detach()) ** 2)
+                if fm_clip > 0:
+                    reg = torch.clamp(reg, max=fm_clip)
+                fm = fm + reg
+                logits_k = model.decoder(z_hat, {"crops": crops}, grid_cfg)
             else:
-                z0 = torch.randn_like(z1)
-            loss_k = model.cfm.loss_ot(z0, z1, c_b)
-            if fm_clip > 0:
-                loss_k = torch.clamp(loss_k, max=fm_clip)
-            fm = fm + loss_k
-            logits_k = model.decoder(z1, {"crops": crops}, grid_cfg)
+                if bool(cfg.get("z1_norm", False)):
+                    # z1 被 tanh 归一化到 (-1,1)^d：z0 同取 U(-1,1) 避免分布错配，
+                    # CFM 目标 v_target = z1 - z0 ∈ (-2,2) 保持有界（§C3 配方 1）。
+                    z0 = 2.0 * torch.rand_like(z1) - 1.0
+                else:
+                    z0 = torch.randn_like(z1)
+                loss_k = model.cfm.loss_ot(z0, z1, c_b)
+                if fm_clip > 0:
+                    loss_k = torch.clamp(loss_k, max=fm_clip)
+                fm = fm + loss_k
+                logits_k = model.decoder(z1, {"crops": crops}, grid_cfg)
             occ = occ + _occ_loss(logits_k, crops, gt_fut, device)
             prob_grids.append(torch.sigmoid(logits_k))
         fm, occ, temp = fm / Tf, occ / Tf, _temp_loss(prob_grids)

@@ -44,6 +44,13 @@ lr_cosine_eta_ratio: 0.1     # CosineAnnealingLR eta_min = lr * ratio
 loss_skip_threshold: 200.0   # 单 batch total 超过即跳过（0=关闭基线）
 motion_feat_norm: true       # motion_feat L2 归一化（条件尺度稳定）
 
+# unc 校准评估（G2 修复）：unc 秩信息强（与错误率 Spearman≈0.97）但值域塌缩
+# （99%<0.01），等宽分箱退化为单箱；改用秩（等频）分箱评估。
+unc_bins: rank               # rank=秩分箱（G2 修复）；lin=等宽（v0 基线）
+# unc_loss_mode: bce         # 实验记录：bce 二分类反而降低秩相关（0.97→0.50），未采用
+# unc_error_tau: 0.1
+
+
 # 扩子集 + 早停选优（§C3 增补；guard1 30-epoch 后段过拟合的工程修复）
 sample_per_epoch: 600        # 每 epoch 从训练池随机抽帧（0/None=全量；防重复过拟合）
 save_every: 1                # 每 N epoch 存中间 checkpoint（供早停选优回载）

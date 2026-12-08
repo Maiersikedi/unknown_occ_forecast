@@ -73,6 +73,22 @@ class UOFTrainableModel(nn.Module):
             n_hidden=int(cfg.get("dec_hidden_layers", 2)),
             pos_enc_freqs=int(cfg.get("pos_enc_freqs", 3)),
         )
+        # G3 判死实验（§5）：确定性回归基线。forecast_mode="regression" 时用
+        # MLP(c 条件) 直接回归 z1（L2），推理单次前向、无采样随机性；
+        # 与 flow matching 共享感知/区域/解码，仅替换「潜变量生成机制」。
+        self.forecast_mode = str(cfg.get("forecast_mode", "flow"))
+        if self.forecast_mode == "regression":
+            self.reg_head = nn.Sequential(
+                nn.Linear(self.d_cond, int(cfg.get("reg_hidden", 64))),
+                nn.GELU(),
+                nn.Linear(int(cfg.get("reg_hidden", 64)), self.d_latent),
+            )
+            if bool(cfg.get("z1_norm", False)):
+                # 目标 z1 在 (-1,1)^d（tanh 后）：零初始化输出 = 先验中心（无偏起点）
+                nn.init.zeros_(self.reg_head[-1].weight)
+                nn.init.zeros_(self.reg_head[-1].bias)
+        else:
+            self.reg_head = None
 
     # ------------------------------------------------------------------ #
     # 感知前向 + 区域提取（train / eval 共用）

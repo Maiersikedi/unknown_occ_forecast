@@ -231,17 +231,19 @@ multimodal coverage rather than point accuracy. We therefore position flow match
 *mechanism* (differentiable, samplable) and the paper's contribution on the region-sparse
 formulation plus decoupled uncertainty, and report this comparison transparently.
 
-**G2 — uncertainty-calibration ablation (negative result).** On 58 val frames whose regions
-survive extraction (56,668 region voxels; future-unknown rate 25.6%), the unknown-occupancy NLL is
-1.2095 under **perception-uncertainty binning** — *identical* to uniform single-bin binning
-(1.2095/0.4119), while prob-based binning gives ECE 0.4385 vs 0.4119. The explanation is a
-**collapse of the trainable perception-uncertainty channel**: its regression loss saturates
-(unc 0.126→0.0014 by epoch 8), so its values concentrate near 0, every voxel falls into the first
-bin, and the uncertainty bins carry no information. This is reported as an honest negative result:
-the current perception-uncertainty head does **not** provide usable calibration bins, and the
-"perception-uncertainty as conditioning" claim cannot be evidenced until the collapse is fixed
-(risk-aware supervision / temperature scaling / calibration-aware loss are candidate fixes, G2
-gate follow-up).
+**G2 — uncertainty calibration (negative result, refined after diagnosis).** Initial voxel-level
+evaluation gave a **spuriously high** Spearman ρ=+0.97 between the perception-uncertainty map and
+|p_unk − gt|, but this is dominated by the 99% of voxels where both quantities are ≈0 (a trivial
+rank agreement). At the granularity at which ρ̄ actually enters the conditioning—the **region
+level**—the correlation **flips to ρ=−0.23** across 265 val regions: low-uncertainty regions have
+mean error 0.507 while high-uncertainty regions have 0.402. In other words, the channel has
+learned a *salience* signal (visually distinctive regions) rather than a *risk* signal (regions
+where prediction will fail). Replacing the MSE target with a class-balanced BCE ("will this voxel
+be wrong") does not rescue it (ρ falls to 0.50) and destabilises training (classification-loss
+explosion from epoch 2), so it was reverted. Consequently the perception-uncertainty channel
+**cannot currently be used as a calibration or conditioning signal**; the G2 gate is *not passed*,
+and the claim "perception uncertainty as conditioning" remains unsupported until the channel is
+redesigned with error/coverage-rate supervision and evaluated at region granularity.
 
 **Observations.** (i) The oracle-input baseline predicts unknown occupancy at IoU 0.524 /
 Recall 0.705 on 4 horizons (per-horizon IoU peaks at 0.528 at h4), with NLL 0.510 substantially

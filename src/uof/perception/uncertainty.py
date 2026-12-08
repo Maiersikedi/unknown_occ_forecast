@@ -89,17 +89,22 @@ class PerceptionUncertainty(nn.Module):
         pred_logits: torch.Tensor,
         unknown_gt: torch.Tensor,
         mask: torch.Tensor,
+        mode: str = "mse",
+        tau: float = 0.1,
     ) -> torch.Tensor:
         """感知不确定性回归损失（可微，train 侧直接调用）。
-
-        目标 = |pred_unknown_softprobs - unknown_gt| 逐体素（未知占据判断误差的
-        期望），加可选的遮挡/距离调制权重（远处、不可见处不确定性更被看重）。
 
         Args:
             feat: (C', X, Y, Z) float，感知特征。
             pred_logits: (4, X, Y, Z) float，UnknownHead 输出的四态 logits。
             unknown_gt: (X, Y, Z) bool，未知占据 GT。
             mask: (X, Y, Z) bool，评测可见性掩膜。
+            mode: "mse"（v0 基线：|误差| 的加权重回归）或 "bce"（修复：类平衡
+                二分类——预测"该体素是否会判错"，错误体素稀有但权重补偿）。
+                G2 负结果根因：MSE 目标 |p_unk − gt| 随模型收敛趋于 0，不确定性
+                头被压成常数 0（unc 0.126→0.0014，分箱无信息）；BCE 以稀有
+                正样本 + 类平衡权重驱动，保持值域区分度。
+            tau: mode="bce" 时判定"判错"的概率差阈值。
 
         Returns:
             loss: 0 维标量 tensor。
@@ -120,6 +125,17 @@ class PerceptionUncertainty(nn.Module):
 
         # 遮挡/距离调制权重
         w = self._modulation_weight(X, Y, Z, mask, device=feat.device)
+        if mode == "bce":
+            # 修复（G2 负结果）：目标二值化 + 类平衡 BCE——不确定性 = 「该体素
+            # 是否会判错」的概率。错误体素稀疏，用 neg/pos 比补偿权重（上限 50）。
+            unc = percep_unc.squeeze(0).clamp(1e-6, 1.0 - 1e-6)  # (X,Y,Z)
+            pos = (target > float(tau)).float()
+            n_pos = pos.sum()
+            n_neg = float(pos.numel()) - n_pos
+            pos_w = ((n_neg + 1.0) / (n_pos + 1.0)).clamp(max=50.0)
+            bce = -(pos_w * pos * torch.log(unc)
+                    + (1.0 - pos) * torch.log(1.0 - unc))
+            return (bce * w).sum() / (w.sum() + 1e-6)
         err = (percep_unc.squeeze(0) - target) ** 2  # (X, Y, Z)
         return (err * w).sum() / (w.sum() + 1e-6)
 

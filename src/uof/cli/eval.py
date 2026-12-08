@@ -54,7 +54,18 @@ def _z0_fn(cfg: dict, device: torch.device):
     return lambda shp: torch.randn(shp, device=device)
 
 
-def _nll_eval(combined_logits, prob_grid, gt_fut, percep_unc, n_bins=10) -> dict:
+def _rank01(x):
+    """把数组转换为 [0,1] 秩（等频分箱依据）：秩保留序信息、对值域集中免疫。"""
+    x = np.asarray(x, dtype=np.float64).ravel()
+    n = x.size
+    if n <= 1:
+        return np.zeros_like(x)
+    order = np.argsort(np.argsort(x, kind="stable"), kind="stable").astype(np.float64)
+    return order / (n - 1)
+
+
+def _nll_eval(combined_logits, prob_grid, gt_fut, percep_unc, n_bins=10,
+              bins_mode="lin") -> dict:
     """未知占据二分类 NLL/ECE：bins_by = percep_unc 展平，取已知区（有限 logits 覆盖）。
 
     Args:
@@ -87,6 +98,10 @@ def _nll_eval(combined_logits, prob_grid, gt_fut, percep_unc, n_bins=10) -> dict
     p = np.asarray(prob_grid)[finite].astype(np.float64)
     labels = np.asarray(gt_fut)[finite]
     bb = np.asarray(percep_unc)[finite]
+    if str(bins_mode) == "rank":
+        # G2 修复：unc 值域塌缩（99% <0.01）使等宽分箱退化为单箱；
+        # 用秩（等频）分箱保留序信息（unc 与错误率 Spearman≈0.97）。
+        bb = _rank01(bb)
     if p.size == 0:
         return {"nll": None, "ece": None, "bins": []}
     probs = np.stack([1.0 - p, p], axis=-1)  # (N,2)
@@ -131,6 +146,16 @@ def evaluate_scene(model, sc, cfg, device) -> dict:
             combined_logits = None
             pred_occ = np.zeros((X, Y, Z), dtype=bool)
             samples_np = np.zeros((K, X, Y, Z), dtype=bool)
+        elif str(cfg.get("forecast_mode", "flow")) == "regression":
+            # G3 确定性回归：单次前向 z_hat = MLP(c) → 解码（无采样随机性；
+            # K 样本退化为同一样本，cov/div 不适用，报告时注明）。
+            c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device)
+            z_hat = model.reg_head(c_b)
+            logits_k = model.decoder(z_hat, {"crops": crops}, grid_cfg)
+            combined_logits = model.decoder.combine(logits_k)  # (X,Y,Z)
+            prob_grid = torch.sigmoid(combined_logits).detach().cpu().numpy()
+            pred_occ = prob_grid > 0.5
+            samples_np = np.repeat(pred_occ[None], K, axis=0)
         else:
             c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device)
             # 主干单样本：euler_sample（共享 v_θ，条件含 horizon_fraction）
@@ -163,7 +188,8 @@ def evaluate_scene(model, sc, cfg, device) -> dict:
 
         iou, rec, prec = unknown_iou(pred4, gt4)
         cov_div = coverage_diversity(samples_np, gt_fut)
-        nll_res = _nll_eval(combined_logits, prob_grid, gt_fut, per["percep_unc"])
+        nll_res = _nll_eval(combined_logits, prob_grid, gt_fut, per["percep_unc"],
+                            bins_mode=str(cfg.get("unc_bins", "lin")))
         per_horizon[k] = {
             "iou": float(iou), "recall": float(rec), "precision": float(prec),
             "cov": float(cov_div["cov"]), "div": float(cov_div["div"]),
