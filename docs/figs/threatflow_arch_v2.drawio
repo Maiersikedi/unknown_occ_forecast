@@ -1,0 +1,93 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="ThreatFlow Architecture" id="threatflow-arch">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1680" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <mxCell id="title" value="&lt;b&gt;ThreatFlow：未知类别目标的最坏情况搜索与安全保证间隙&lt;/b&gt;" style="text;html=1;fontSize=24;fontColor=#1F2A44;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="30" y="16" width="900" height="34" as="geometry"/>
+        </mxCell>
+        <mxCell id="subtitle" value="控制空间流匹配（确定性/可微） → 对抗搜索（soft-min 引导 · hard-min 注册） → 共形校准 → 规划修复 · 573K 参数" style="text;html=1;fontSize=12;fontColor=#6A7180;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="31" y="50" width="1200" height="22" as="geometry"/>
+        </mxCell>
+
+        <!-- 输入 -->
+        <mxCell id="in" value="&lt;b&gt;输入&lt;/b&gt;&lt;br&gt;τ_obs：2s 观测（4×2@0.5Hz）&lt;br&gt;O：场景占用 H×W&lt;br&gt;k：类别（12+1，含 unknown）&lt;br&gt;&lt;br&gt;&lt;font color=&quot;#888888&quot;&gt;注：k 仅作条件，未知类不依赖识别&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DAE8FC;strokeColor=#6C8EBF;strokeWidth=2;fontSize=11;align=left;verticalAlign=top;spacingLeft=10;spacingTop=8;shadow=1;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="30" y="140" width="300" height="270" as="geometry"/>
+        </mxCell>
+
+        <!-- 编码器 -->
+        <mxCell id="enc" value="&lt;b&gt;编码器&lt;/b&gt;&lt;br&gt;GRU → 轨迹上下文 (128)&lt;br&gt;占用 CNN → 空间上下文 (128)&lt;br&gt;类别嵌入 → (64)&lt;br&gt;→ 条件向量（FiLM 注入）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DAE8FC;strokeColor=#6C8EBF;strokeWidth=2;fontSize=11;align=left;verticalAlign=top;spacingLeft=10;spacingTop=8;shadow=1;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="390" y="140" width="360" height="270" as="geometry"/>
+        </mxCell>
+
+        <!-- 速度场 -->
+        <mxCell id="vel" value="&lt;b&gt;速度场 v_θ（流匹配）&lt;/b&gt;&lt;br&gt;2 层 Transformer（d=128, 4 头）&lt;br&gt;时间嵌入 + 逐层 FiLM 注入类别&lt;br&gt;输出：12 维控制量（6 步 × 2 维加速度）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;strokeWidth=3;fontSize=11;align=left;verticalAlign=top;spacingLeft=10;spacingTop=8;shadow=1;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="810" y="140" width="420" height="180" as="geometry"/>
+        </mxCell>
+
+        <!-- 物理界限 -->
+        <mxCell id="phys" value="&lt;b&gt;物理界限头&lt;/b&gt;&lt;br&gt;按类别输出 (v_max, a_max)&lt;br&gt;先验锚定 + exp 偏移；静态类锁死&lt;br&gt;tanh 压缩 → 严格在物理界内" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DAE8FC;strokeColor=#6C8EBF;strokeWidth=2;fontSize=11;align=left;verticalAlign=top;spacingLeft=10;spacingTop=8;shadow=1;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1280" y="140" width="340" height="180" as="geometry"/>
+        </mxCell>
+
+        <!-- 流匹配 ODE -->
+        <mxCell id="ode" value="&lt;b&gt;流匹配 ODE&lt;/b&gt;&lt;br&gt;z0 ~ N(0,I) → 10 步 Euler 积分&lt;br&gt;→ 控制量 a_t（确定性、可微）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;strokeWidth=3;fontSize=11;align=left;verticalAlign=top;spacingLeft=10;spacingTop=8;shadow=1;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="810" y="360" width="420" height="130" as="geometry"/>
+        </mxCell>
+
+        <!-- 积分器 -->
+        <mxCell id="integ" value="&lt;b&gt;可微双重积分器&lt;/b&gt;&lt;br&gt;加速度 tanh · 速度软夹紧&lt;br&gt;p0/v0 从观测硬锚定 → τ_fut（3s）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DAE8FC;strokeColor=#6C8EBF;strokeWidth=2;fontSize=11;align=left;verticalAlign=top;spacingLeft=10;spacingTop=8;shadow=1;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1280" y="360" width="340" height="130" as="geometry"/>
+        </mxCell>
+
+        <!-- 保证间隙 + 对抗搜索 -->
+        <mxCell id="gap" value="&lt;b&gt;保证间隙（certificate）与对抗搜索&lt;/b&gt;&lt;br&gt;D = −min_s ‖τ(s) − π_ego(s)‖（30 点 10Hz，对轨迹可微）&lt;br&gt;对抗搜索：12 维潜噪声 Adam 梯度上升；soft-min 引导、hard-min 注册&lt;br&gt;5 次重启（4 次由危险预选播种）；≈2.9 万次轨迹评估/场景&lt;br&gt;（预算对齐朴素采样 3.1 万次）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFE6CC;strokeColor=#D79B00;strokeWidth=3;fontSize=11;align=left;verticalAlign=top;spacingLeft=10;spacingTop=8;shadow=1;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="390" y="560" width="620" height="260" as="geometry"/>
+        </mxCell>
+
+        <!-- 共形校准 + 修复 -->
+        <mxCell id="conf" value="&lt;b&gt;共形校准 + 规划修复&lt;/b&gt;&lt;br&gt;留出校准集残差分位数 δ+ = max(0, q)&lt;br&gt;单边裁剪：只收紧、不放松下界&lt;br&gt;99% 目标下原始间隙已覆盖（δ+ = 0）&lt;br&gt;规划修复：D 可微 → 反向修 ego 计划&lt;br&gt;修复后必须用满预算重攻击" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#D6B656;strokeWidth=3;fontSize=11;align=left;verticalAlign=top;spacingLeft=10;spacingTop=8;shadow=1;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1050" y="560" width="400" height="260" as="geometry"/>
+        </mxCell>
+
+        <!-- 输出 -->
+        <mxCell id="out" value="&lt;b&gt;输出&lt;/b&gt;&lt;br&gt;d_cert（下界）&lt;br&gt;&lt;br&gt;假安全率 FS&lt;br&gt;反驳率&lt;br&gt;覆盖率" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E1D5E7;strokeColor=#9673A6;strokeWidth=2;fontSize=11;align=left;verticalAlign=top;spacingLeft=10;spacingTop=8;shadow=1;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1490" y="560" width="160" height="260" as="geometry"/>
+        </mxCell>
+
+        <!-- 图例 -->
+        <mxCell id="legend" value="&lt;b&gt;关键点&lt;/b&gt;&lt;br&gt;· 生成的是控制量（加速度）而非位置：物理约束是结构&lt;br&gt;· 流匹配 ODE 确定性 → 对 z0 可微 → 可做对抗搜索/规划修复&lt;br&gt;· 类别未知性用边缘化：对已知类取最坏，不需真类别" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F5F5;strokeColor=#999999;fontSize=10.5;align=left;verticalAlign=top;spacingLeft=10;spacingTop=8;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="30" y="560" width="330" height="260" as="geometry"/>
+        </mxCell>
+
+        <!-- 边 -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#6C8EBF;strokeWidth=2.5;" edge="1" parent="1" source="in" target="enc">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#6C8EBF;strokeWidth=2.5;" edge="1" parent="1" source="enc" target="vel">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#6C8EBF;strokeWidth=2.5;" edge="1" parent="1" source="enc" target="phys">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e4" value="z0" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#82B366;strokeWidth=2.5;dashed=1;fontSize=10;fontColor=#4D8A3F;labelBackgroundColor=#FFFFFF;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="vel" target="ode">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#6C8EBF;strokeWidth=2.5;" edge="1" parent="1" source="phys" target="integ">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e6" value="τ_fut → D" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D79B00;strokeWidth=2.5;dashed=1;fontSize=10;fontColor=#B96A00;labelBackgroundColor=#FFFFFF;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="ode" target="gap">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D79B00;strokeWidth=2.5;" edge="1" parent="1" source="gap" target="conf">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#9673A6;strokeWidth=2.5;" edge="1" parent="1" source="conf" target="out">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
