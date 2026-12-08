@@ -204,6 +204,7 @@ different pools/schedules):
 | G1 | 30 ep × 1,000 frames + guards | 0.5138 | 0.6921 | 0.6531 | 0.5453 | 0.1466 | 0.7769 |
 | G2c | 24 ep × 600 / 3,000-pool + early stop | 0.5168 | 0.7107 | 0.6596 | 0.5174 | 0.1618 | 0.8211 |
 | G3 | 36 ep × 600 / 4,000-pool + early stop (best e11) | **0.5243** | 0.7054 | **0.6745** | **0.5096** | **0.1321** | 0.7618 |
+| G3-reg | 24 ep × 600 / 3k-pool, deterministic regression | 0.5112 | **0.7211** | 0.6457 | **0.4080** | 0.1619 | **0.9735** |
 
 Per-horizon detail — G2c: IoU 0.5168→0.5206, NLL 0.517→0.488, ECE 0.162→0.148;
 G3: IoU 0.5243→0.5283, NLL 0.510→0.529, ECE 0.132→0.121 (h1→h4).
@@ -216,6 +217,19 @@ counterpart's 0.5168 / 0.7107 / 0.6596 / 0.5174 / 0.1618 / 0.8211. Multi-frame h
 single-frame model's precision is higher mainly because it predicts fewer unknown voxels (219 vs
 337 region voxels at h1, i.e. T=4 over-predicts more). Conclusion: temporal history is necessary
 for unknown-occupancy recall; the G1 gate passes in favour of multi-frame input.
+
+**G3 — flow matching vs deterministic regression (mixed result).** With the same pool (3k),
+schedule (24 ep, 600/ep) and initialisation (resume R1), a deterministic regression head
+(MLP(c) → ẑ1 with L2 to z1; single forward at inference) reaches IoU 0.5112 / Recall 0.7211 /
+Precision 0.6457 / NLL 0.4080 / ECE 0.1619 / tsc 0.9735, versus the flow baseline's 0.5168 /
+0.7107 / 0.6596 / 0.5174 / 0.1618 / 0.8211. The regression baseline is *stronger* on recall,
+NLL and temporal consistency (deterministic outputs are inherently tsc-consistent), while flow
+matching is slightly better on IoU and precision, at the cost of tsc and per-sample diversity
+(the regression has none; cov/div are undefined for it). This is a mixed result, **not a win for
+flow**: single-point metrics do not justify flow matching, and its value must be argued on
+multimodal coverage rather than point accuracy. We therefore position flow matching as the
+*mechanism* (differentiable, samplable) and the paper's contribution on the region-sparse
+formulation plus decoupled uncertainty, and report this comparison transparently.
 
 **G2 — uncertainty-calibration ablation (negative result).** On 58 val frames whose regions
 survive extraction (56,668 region voxels; future-unknown rate 25.6%), the unknown-occupancy NLL is
@@ -294,8 +308,9 @@ classes, and the G1–G3 decision gates is the immediate next stage.
 ## Appendix C — 待补清单（论文完成度）
 
 1. **G3（guard3）全量指标**：填入 §5 表第 4 行，并用 8k 池对比 G2c 的 3k 池效果（扩池是否提 IoU）。
-2. **G3 判死实验**：flow matching vs 确定性回归 vs 扩散（同接口，待实现与训练）。
+2. **扩散对照（可选补做）**：flow vs 回归已完成（见 §5）；扩散基线可延后。
    → **G1 已完成**：多帧历史显著优于单帧（Recall 0.7107 vs 0.6448，见 §5）。
+   → **G3 已完成**：回归在 Recall/NLL/tsc 反超、flow 仅 IoU/Precision 略优（混合结果，见 §5）。
    → **G2 已完成（负结果）**：percep_unc 分箱与 uniform 相同（NLL 1.2095/ECE 0.4119），
    根因=不确定性通道坍缩（unc 0.126→0.0014），见 §5。
 3. **消融**：z1_norm / cfm_lr_scale / bootstrap / 四项防护逐项开关对照（探针已有 fm 爆炸证据，
