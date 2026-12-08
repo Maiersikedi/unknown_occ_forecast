@@ -348,6 +348,8 @@ classes and real rare-class evaluation is the immediate next stage.
 5. Six-incident stability appendix + reproducible training recipe.
 6. Figures (architecture, metrics, curves, qualitative BEV) and GitHub repository
    (github.com/Maiersikedi/unknown_occ_forecast, tag v0.1).
+7. **Ablation (partial)**: z1_norm off — see C.1. Remaining toggles (cfm_lr_scale, bootstrap,
+   guards) pending.
 
 **Remaining for a submission-ready paper**
 1. Ablation table: z1_norm / cfm_lr_scale / bootstrap / guards, each toggled (probe evidence
@@ -357,6 +359,23 @@ classes and real rare-class evaluation is the immediate next stage.
 3. Real-unknown (lidarseg rare classes) eval-only section with explicit statistical caveats.
 4. Optional diffusion baseline (G3 extension) and Go/No-Go on S2 sensor input.
 5. Pre-submission re-check of concurrent work (TriO / SparseOccVLA / LOPR / FreeOcc / AGO / LOC).
+
+## Appendix C.1 — Ablation: bounded latent (z1_norm)
+
+Same pool (3k), same 600/epoch sampling, 10 epochs (6,000 steps), same 300-frame val subset as the
+baseline evaluation (the baseline's selected epoch e11 corresponds to 6,600 steps — near-equal
+budget). Disabling the per-dim tanh on $z_1$ makes the OT target unbounded:
+
+| Run | fm loss (train) | IoU | Recall | NLL | ECE | tsc |
+|---|---|---|---|---|---|---|
+| baseline (z1_norm on) | **0.03–0.05** | **0.5212** | 0.7044 | **0.4994** | **0.1299** | **0.7580** |
+| z1_norm off | **0.09–0.52** (oscillating, ≈10× higher) | 0.5164 | 0.7026 | 0.5091 | 0.1434 | 0.7171 |
+
+The fm loss is an order of magnitude larger and oscillates in the unbounded regime; detection and
+calibration degrade slightly (−0.5 IoU point, +0.010 NLL, +0.013 ECE) and temporal consistency
+drops by 0.04. In short runs the degradation is mild (no explosion within 10 epochs), but the
+fm-magnitude evidence is direct: **bounded latents are a necessary stabiliser**, consistent with
+the late-run explosion observed without them (Appendix A, incident 3).
 
 ## Appendix D — Experiment matrix (actual runs)
 
