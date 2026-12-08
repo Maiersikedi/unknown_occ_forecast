@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="660" viewBox="0 0 980 660">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto">
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#334"/>
+    </marker>
+    <marker id="arrb" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto">
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#7a4"/>
+    </marker>
+    <style>
+      .box { fill:#f7f9fc; stroke:#334; stroke-width:1.6; rx:8; }
+      .box2 { fill:#eef6ee; stroke:#4a7; stroke-width:1.8; rx:8; }
+      .box3 { fill:#fdf3e7; stroke:#b74; stroke-width:1.8; rx:8; }
+      .io { fill:#e8eef7; stroke:#558; stroke-width:1.6; rx:8; }
+      .t { font-family:Consolas,monospace; font-size:12.5px; fill:#223; }
+      .tb { font-family:Consolas,monospace; font-size:13px; font-weight:bold; fill:#112; }
+      .th { font-family:Consolas,monospace; font-size:14px; font-weight:bold; fill:#4a2; }
+      .tr { font-family:Consolas,monospace; font-size:12.5px; fill:#a52; }
+      .l { stroke:#334; stroke-width:1.4; fill:none; marker-end:url(#arr); }
+      .lg { stroke:#7a4; stroke-width:1.8; fill:none; marker-end:url(#arrb); stroke-dasharray:6 4; }
+    </style>
+  </defs>
+  <text x="24" y="30" class="tb" font-size="16">UOF: Open-World Unknown-Object Future Occupancy Forecasting</text>
+  <text x="24" y="50" class="t" fill="#567">Region-coupled sparse latent flow matching · decoupled perception / motion uncertainty conditioning</text>
+
+  <!-- Input -->
+  <rect x="24" y="80" width="190" height="96" class="io"/>
+  <text x="36" y="102" class="tb">Input (S1: GT-history)</text>
+  <text x="36" y="122" class="t">history occ. T=4 frames</text>
+  <text x="36" y="140" class="t">(200,200,16) x 18 one-hot</text>
+  <text x="36" y="158" class="t">+ camera visibility mask</text>
+  <text x="36" y="176" class="t">future GT: 4 horizons</text>
+
+  <!-- Perception -->
+  <rect x="264" y="80" width="210" height="130" class="box"/>
+  <text x="276" y="102" class="tb">A. Perception branch</text>
+  <text x="276" y="124" class="t">TemporalEncoder (T,C,H,W,D)</text>
+  <text x="276" y="144" class="t">  → feat (C',X,Y,Z)</text>
+  <text x="276" y="166" class="t">UnknownHead → logits4</text>
+  <text x="276" y="184" class="t">  → p_unk = softmax(·)[3]</text>
+  <text x="276" y="206" class="tr">PerceptionUncertainty (trainable)</text>
+
+  <!-- Uncertainty (decoupled) -->
+  <rect x="524" y="80" width="230" height="130" class="box3"/>
+  <text x="536" y="102" class="tb">B. Decoupled uncertainty</text>
+  <text x="536" y="124" class="t">ρ(region) : percep. risk map</text>
+  <text x="536" y="142" class="t">  → ρ̄_r  (region mean)</text>
+  <text x="536" y="164" class="t">m : scene motion statistic</text>
+  <text x="536" y="182" class="t">  (L = 2C'+2)</text>
+  <text x="536" y="204" class="tr">perception  ≠  motion</text>
+
+  <!-- Region extraction -->
+  <rect x="264" y="250" width="210" height="96" class="box"/>
+  <text x="276" y="272" class="tb">C. Region extraction</text>
+  <text x="276" y="294" class="t">p_unk &gt; 0.5 → 0.3 fallback</text>
+  <text x="276" y="312" class="t">→ argmax-vote; min_voxels=8</text>
+  <text x="276" y="332" class="t">→ crops {bbox, mask_local}</text>
+
+  <!-- RegionEncoder -->
+  <rect x="524" y="250" width="230" height="96" class="box2"/>
+  <text x="536" y="272" class="tb">D. Sparse target latent</text>
+  <text x="536" y="294" class="t">RegionEncoder(crops, G_k)</text>
+  <text x="536" y="312" class="t">→ z1 ∈ (-1,1)^d  (tanh)</text>
+  <text x="536" y="332" class="t">per region, per horizon</text>
+
+  <!-- CFM -->
+  <rect x="264" y="386" width="490" height="116" class="box2"/>
+  <text x="276" y="408" class="tb">E. Conditional flow matching (per region, per horizon k)</text>
+  <text x="276" y="432" class="t">z0 ~ U(-1,1)^d  →  v_θ(z,t | c)  ⇒  OT loss L_fm(z0, z1, c)</text>
+  <text x="276" y="452" class="t">c = [ ρ̄_r , m , k/T_fut , 0_d ]   (FiLM conditioning)</text>
+  <text x="276" y="474" class="t">inference: Euler 8 steps → ẑ_k (and K samples for cov/div)</text>
+  <text x="276" y="494" class="t" fill="#4a2">CFM arm LR ×0.1 · fm loss clamp · z1-norm · bootstrap-2ep</text>
+
+  <!-- Decoder -->
+  <rect x="264" y="524" width="210" height="86" class="box"/>
+  <text x="276" y="546" class="tb">F. Decoder</text>
+  <text x="276" y="568" class="t">z → per-region logits</text>
+  <text x="276" y="586" class="t">→ combine to (X,Y,Z)</text>
+
+  <!-- Output -->
+  <rect x="524" y="524" width="230" height="86" class="io"/>
+  <text x="536" y="546" class="tb">Output</text>
+  <text x="536" y="568" class="t">future unknown occupancy</text>
+  <text x="536" y="586" class="t">k = 1..4  +  uncertainty</text>
+
+  <!-- Arrows -->
+  <line x1="214" y1="128" x2="262" y2="128" class="l"/>
+  <line x1="474" y1="128" x2="522" y2="128" class="lg"/>
+  <line x1="474" y1="145" x2="522" y2="145" class="lg" stroke-dasharray="3 3"/>
+  <line x1="358" y1="212" x2="358" y2="248" class="l"/>
+  <line x1="474" y1="298" x2="522" y2="298" class="l"/>
+  <line x1="404" y1="212" x2="404" y2="384" class="lg" stroke-dasharray="4 4"/>
+  <line x1="640" y1="212" x2="640" y2="384" class="lg"/>
+  <line x1="358" y1="348" x2="358" y2="384" class="l"/>
+  <line x1="510" y1="444" x2="510" y2="522" class="l"/>
+  <line x1="474" y1="566" x2="522" y2="566" class="l"/>
+
+  <!-- Decoupled conditioning legend -->
+  <rect x="780" y="80" width="176" height="130" class="box3"/>
+  <text x="790" y="102" class="tb" fill="#a52">Legend</text>
+  <text x="790" y="124" class="t">green = generative core</text>
+  <text x="790" y="144" class="t">orange = decoupled uncer-</text>
+  <text x="790" y="162" class="t">  tainty path (our focus)</text>
+  <text x="790" y="182" class="t">dashed = conditioning</text>
+  <text x="790" y="202" class="t">solid = data / feature flow</text>
+
+  <!-- Losses -->
+  <rect x="24" y="524" width="190" height="86" class="box"/>
+  <text x="36" y="546" class="tb">Losses</text>
+  <text x="36" y="568" class="t">L = λ_fm L_fm + λ_occ L_occ</text>
+  <text x="36" y="586" class="t"> + λ_temp L_temp + λ_unc L_unc</text>
+  <text x="36" y="604" class="t"> + λ_cls L_cls  (+λ_geo=0)</text>
+  <line x1="214" y1="566" x2="262" y2="566" class="l" stroke-dasharray="3 3"/>
+</svg>

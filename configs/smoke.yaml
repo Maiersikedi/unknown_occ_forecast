@@ -1,0 +1,46 @@
+# UOF smoke 配置（契约 §4 规格 + 训练链路参数）
+# 网格 [32,32,8] @ voxel 0.2m；T=4、T_fut=4、C=6；latent=16、flow_steps=8；
+# epochs=3、batch=2；held_out_class=9（trailer）；λ={fm:1,occ:1,temp:0.1,geo:0}
+
+# ---- 数据（io.synthetic.make_synthetic_scene）----
+grid_size: [32, 32, 8]
+voxel_size: 0.2
+origin: [-3.2, -3.2, -0.8]
+T: 4
+T_fut: 4
+C: 6
+held_out_class: 9
+n_scenes: 4       # N 个合成 scene（seed 0..N-1）；N=4 提供每 epoch 2 个 batch，
+                  # 让感知头在 3 epoch 内真正区分区域（N 可配，CLI 默认 2）
+
+# ---- 模型 ----
+latent: 16        # CFM 潜维度（RegionEncoder/CFMNet/Decoder 对齐）
+d_feat: 16        # TemporalEncoder 输出通道 C'（L = 2*C' + 2）
+flow_steps: 8     # ODE 采样步数（训练用闭式 OT 损失，采样才用）
+
+# ---- 训练 ----
+epochs: 3
+batch: 2
+lr: 0.05          # 6 个 optimizer step 内要让感知头学到区域分离（冒烟口径）
+seed: 0
+min_voxels: 8     # 区域最小体素数（extract_regions）
+region_thresh: 0.5          # 未知判定阈值（契约口径）
+region_thresh_fallback: 0.3 # v0 链路可用性兜底：主阈值无区域时的降级阈值
+grad_clip: 5.0
+
+# ---- 损失权重（契约 §4 λ）----
+lambda:
+  fm: 1
+  occ: 1
+  temp: 0.1
+  geo: 0
+lambda_unc: 0.1   # 感知不确定性监督权重（UOF 训练链路 §7）
+lambda_cls: 1.0   # 四态分类加权 CE（集成新增，链路自举用）
+
+# ---- 评测 ----
+eval_samples: 4   # coverage/diversity 每 horizon 样本数（≥3 走 sample_topk）
+range_edges: []   # stratified_report 距离分箱边（米），空=不分区
+
+# ---- 运行 ----
+device: cpu
+results_dir: results

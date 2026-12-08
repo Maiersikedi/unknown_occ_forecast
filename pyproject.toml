@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uof"
+version = "0.1.0"
+description = "UOF（unknown_occ_forecast）—— Open-World 未知物体未来占据预测：数据→感知→未来生成→评测→冒烟全链路（合成数据先行）"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Proprietary"}
+dependencies = [
+    "numpy>=1.26",
+    "torch>=2.0",
+    "PyYAML>=6.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
