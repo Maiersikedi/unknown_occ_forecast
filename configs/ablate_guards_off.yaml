@@ -1,0 +1,57 @@
+# UOF S1 真实数据训练配置（Occ3D-nuScenes 200³@0.4，GT-history-as-input）
+# 用法：python -m uof.cli.train --config configs/train_occ3d.yaml --dataset-dir results/dataset_loco_cv --device cuda:0
+device: cuda:0            # 自动回退 cpu；服务器 4×3090 可指定空闲卡
+grid_size: [200, 200, 16]
+voxel_size: 0.4
+origin: [-40.0, -40.0, -1.0]
+T: 4                      # 历史帧（t-3..t0）
+T_fut: 4                  # 未来帧（2s@2Hz）
+C: 18                     # S1 one-hot 类数（Occ3D 17 语义 + free）
+latent: 16
+d_feat: 16
+flow_steps: 8
+epochs: 30
+batch: 1                  # 200³ 单卡 batch=1 起步（显存预算见 docs/MODEL_DESIGN_M3M4.md §5）
+lr: 0.001
+seed: 0
+grad_clip: 5.0
+min_voxels: 8
+region_thresh: 0.5
+region_thresh_fallback: 0.3
+eval_samples: 4
+lambda:
+  fm: 1.0
+  occ: 1.0
+  temp: 0.1
+  geo: 0.0
+lambda_unc: 0.1
+lambda_cls: 1.0
+# ---- S1 配方改进（探针结论，见 docs/MODEL_DESIGN_M3M4.md §C3）----
+# 三开关默认值 = v0 基线（false / 1.0 / 0），行为与旧版完全一致；
+# 正式 S1 训练按下方"推荐值"一行启用。
+z1_norm: true                 # RegionEncoder 输出 z1 逐维 tanh 归一化到 (-1,1)^d：
+                               # 有界 CFM 回归目标，防止 fm 损失爆炸；false = v0 基线（不归一化）
+cfm_lr_scale: 0.1              # CFM 臂（v_theta，参数名前缀 cfm.）独立学习率缩放：
+                               # cfm_lr = lr * cfm_lr_scale；1.0 = 全参数同 lr（基线）
+gt_region_bootstrap_epochs: 2  # 训练前 N epoch 区域提取改用 GT 未来未知区域教师
+                               # （sc.unknown_gt 26 邻域连通域 + min_voxels 过滤），
+                               # N+1 epoch 起切回感知概率提取；0 = 不用 bootstrap（基线）
+# 正式 S1 训练推荐值（设计文档 §C3）：z1_norm: true、cfm_lr_scale: 0.1、gt_region_bootstrap_epochs: 2
+# 长训数值防护（§C3 增补；R2 晚发爆炸 0.04->6906 的工程修复）
+fm_loss_clip: 0.0          # fm 逐 horizon OT 损失上限（0=关闭基线）
+lr_cosine: false              # LR 余弦衰减（长训练后期收敛而非动荡）
+lr_cosine_eta_ratio: 0.1     # CosineAnnealingLR eta_min = lr * ratio
+loss_skip_threshold: 0.0   # 单 batch total 超过即跳过（0=关闭基线）
+motion_feat_norm: false       # motion_feat L2 归一化（条件尺度稳定）
+
+# unc 校准评估（G2 修复）：unc 秩信息强（与错误率 Spearman≈0.97）但值域塌缩
+# （99%<0.01），等宽分箱退化为单箱；改用秩（等频）分箱评估。
+unc_bins: rank               # rank=秩分箱（G2 修复）；lin=等宽（v0 基线）
+# unc_loss_mode: bce         # 实验记录：bce 二分类反而降低秩相关（0.97→0.50），未采用
+# unc_error_tau: 0.1
+
+
+# 扩子集 + 早停选优（§C3 增补；guard1 30-epoch 后段过拟合的工程修复）
+sample_per_epoch: 600        # 每 epoch 从训练池随机抽帧（0/None=全量；防重复过拟合）
+save_every: 1                # 每 N epoch 存中间 checkpoint（供早停选优回载）
+
