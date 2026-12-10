@@ -348,8 +348,8 @@ classes and real rare-class evaluation is the immediate next stage.
 5. Six-incident stability appendix + reproducible training recipe.
 6. Figures (architecture, metrics, curves, qualitative BEV) and GitHub repository
    (github.com/Maiersikedi/unknown_occ_forecast, tag v0.1).
-7. **Ablation (partial)**: z1_norm off — see C.1. Remaining toggles (cfm_lr_scale, bootstrap,
-   guards) pending.
+7. **Ablation**: z1_norm / bootstrap / cfm_lr_scale / guards toggled individually — see C.1
+   (all four completed).
 
 **Remaining for a submission-ready paper**
 1. Ablation table: z1_norm / cfm_lr_scale / bootstrap / guards, each toggled (probe evidence
@@ -360,22 +360,39 @@ classes and real rare-class evaluation is the immediate next stage.
 4. Optional diffusion baseline (G3 extension) and Go/No-Go on S2 sensor input.
 5. Pre-submission re-check of concurrent work (TriO / SparseOccVLA / LOPR / FreeOcc / AGO / LOC).
 
-## Appendix C.1 — Ablation: bounded latent (z1_norm)
+## Appendix C.1 — Ablations: training recipe components
 
-Same pool (3k), same 600/epoch sampling, 10 epochs (6,000 steps), same 300-frame val subset as the
-baseline evaluation (the baseline's selected epoch e11 corresponds to 6,600 steps — near-equal
-budget). Disabling the per-dim tanh on $z_1$ makes the OT target unbounded:
+Protocol: same pool (3k frames), same 600/epoch sampling, 10 epochs (6,000 steps), same 300-frame
+val subset. The baseline's selected epoch e11 corresponds to 6,600 steps — near-equal budget. Each
+row toggles exactly one recipe component off (fm = flow-matching loss, train).
 
-| Run | fm loss (train) | IoU | Recall | NLL | ECE | tsc |
-|---|---|---|---|---|---|---|
-| baseline (z1_norm on) | **0.03–0.05** | **0.5212** | 0.7044 | **0.4994** | **0.1299** | **0.7580** |
-| z1_norm off | **0.09–0.52** (oscillating, ≈10× higher) | 0.5164 | 0.7026 | 0.5091 | 0.1434 | 0.7171 |
+| Run | fm (train) | IoU | Recall | Precision | NLL↓ | ECE↓ | tsc |
+|---|---|---|---|---|---|---|---|
+| **baseline (all on)** | 0.03–0.05 | **0.5212** | 0.7044 | **0.6695** | **0.4994** | **0.1299** | 0.7580 |
+| A: z1_norm off | **0.09–0.52** (≈10×, oscillating) | 0.5164 | 0.7026 | 0.6722 | 0.5091 | 0.1434 | 0.7171 |
+| B: bootstrap = 0 | 0.04–0.08 | 0.5125 | 0.7131 | 0.6577 | **0.6293** | **0.1800** | 0.7881 |
+| C: cfm_lr_scale = 1.0 | **0.015–0.023** (lower!) | 0.5078 | 0.7137 | 0.6455 | 0.5023 | 0.1705 | 0.8119 |
+| D: guards off | 0.04–0.08 | 0.5060 | **0.7164** | 0.6396 | 0.5435 | 0.1849 | **0.8388** |
 
-The fm loss is an order of magnitude larger and oscillates in the unbounded regime; detection and
-calibration degrade slightly (−0.5 IoU point, +0.010 NLL, +0.013 ECE) and temporal consistency
-drops by 0.04. In short runs the degradation is mild (no explosion within 10 epochs), but the
-fm-magnitude evidence is direct: **bounded latents are a necessary stabiliser**, consistent with
-the late-run explosion observed without them (Appendix A, incident 3).
+**What each ablation shows**
+
+- **A (bounded latent)**: without the tanh on $z_1$ the OT target is unbounded; fm is an order of
+  magnitude larger and oscillates, and IoU/NLL/ECE/tsc all degrade. Short runs stay mild (no
+  explosion within 10 epochs), but the fm magnitude is direct evidence — consistent with the
+  late-run explosion recorded in Appendix A (incident 3).
+- **B (GT-region bootstrap)**: disabling the 2-epoch GT teacher costs **−0.9 IoU point and a large
+  calibration hit (NLL +0.13, ECE +0.05)** — the bootstrap is what gives early regions and their
+  probabilities usable quality.
+- **C (CFM-arm LR scale)**: training fm is *lower* (0.015–0.023) yet downstream detection is worst
+  after D's guards (−1.3 IoU, −2.4 precision, +0.04 ECE). **Lower training loss ≠ better
+  generation** — the low CFM LR is necessary, not cosmetic.
+- **D (guards)**: without fm clamp / cosine LR / abnormal-batch skip / motion normalization, IoU
+  drops further (−1.5) and precision is the worst (−3.0); precision collapses because over-prediction
+  grows. Short-run fm oscillation is visible (0.08 peaks).
+
+All four components are necessary; none is a free lunch. (Recall rising in B/C/D while IoU and
+precision fall is the over-prediction signature: predicting more unknown voxels catches more GT but
+costs precision — precisely why the recipe keeps it in check.)
 
 ## Appendix D — Experiment matrix (actual runs)
 
