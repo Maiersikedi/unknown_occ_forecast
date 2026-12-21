@@ -288,13 +288,29 @@ IoU 0.121, recall 0.235, empty 52.6%, optimistic 77.8%).
 | future-unknown IoU | 0.092 | 0.121 |
 | recall / precision | 0.155 / 0.714 | 0.235 / 0.694 |
 
-**Interpretation.** The average-case IoU (0.524) conceals the long tail: on the rare windows where
-unknown occupancy actually encroaches on the ego path, the oracle-input model mostly predicts
-nothing. This is the motivation for safety-critical data augmentation (danger-window mining +
-controlled augmentation) — not a claim that the current model is safe. **Caveat on metric
-definitions:** this future-unknown IoU (pred_occ vs future_unknown_gt) differs from the per-horizon
-IoU of the main table (pred4 vs four_state) and must not be compared numerically; a same-metric
-non-danger control sample (301 random non-danger windows) is being computed.
+**Same-metric control (G3b on 301 random non-danger windows).** Mean future-unknown IoU 0.510 /
+recall 0.583 / precision 0.760 / clearance-error median 0.35 m. This control mean is inflated: 557
+of 1,204 pairs have an *empty* future_unknown_gt and score IoU=1.0 by convention. Restricted to
+GT-nonempty pairs the control is IoU 0.115 / recall 0.224 / precision 0.579 (n=647) vs danger
+0.084 / 0.147 / 0.712 (n=1,193). Danger windows also contain much smaller GT occupancy (mean 92.7
+vs 175.1 voxels/pair; 52% of danger pairs have only 1–20 voxels vs 15% of control pairs).
+Size-stratified, danger is *not* harder than control:
+
+| GT future-unknown voxels / pair | danger IoU (n) | control IoU (n) |
+|---|---|---|
+| 1–20 | 0.021 (631) | 0.053 (182) |
+| 21–100 | 0.147 (283) | 0.118 (146) |
+| 101–300 | 0.159 (156) | 0.145 (145) |
+| ≥301 | 0.165 (123) | 0.152 (174) |
+
+**Interpretation.** The danger-subset failure is real (miss 0.849; 54% of pairs predicted empty;
+clearance overstated in 83.5% of non-empty cases) but it is a **small-occupancy** failure: the
+danger windows are dominated by 1–20-voxel unknown slivers right on the ego path (recall 0.034 on
+those, vs 0.104 for control slivers of the same size), and after controlling for GT size danger is
+no harder than control. This motivates safety-critical augmentation / oversampling of small
+unknown occupancy near the path — not a claim that the current model is safe. **Caveat on metric
+definitions:** future-unknown IoU (pred_occ vs future_unknown_gt) differs from the per-horizon IoU
+of the main table (pred4 vs four_state) and must not be compared numerically.
 
 **Observations.** (i) The oracle-input baseline predicts unknown occupancy at IoU 0.524 / Recall
 0.705 on 4 horizons (per-horizon IoU peaks at 0.528 at h4), with NLL 0.510 substantially better
@@ -328,7 +344,8 @@ trains 30+ epochs with no NaNs, OOM, or skipped batches.
 - **Rare true-unknown classes.** Eval-only lidarseg rare classes are extremely sparse; per-class
   statistics are noisy.
 - **Long-tail danger windows.** On the 301 mined dangerous windows (5.6% of val) G3b misses 91% of
-  GT-danger frame-horizon pairs (54% empty predictions); the average-case metrics hide this.
+  GT-danger frame-horizon pairs (54% empty predictions); the failure concentrates on 1–20-voxel
+  unknown slivers near the path (after controlling GT size, danger ≈ control).
 
 ### 7. Conclusion
 
