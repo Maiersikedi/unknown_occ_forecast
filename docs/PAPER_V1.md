@@ -265,6 +265,37 @@ for flow** on single-point metrics: we position flow matching as the *mechanism*
 samplable) and the contribution on the region-sparse formulation, and we report the comparison
 transparently.
 
+**Danger-subset evaluation (real-data mining, post-hoc; no retraining).** To test whether the
+average-case numbers hide a long-tail failure, we mine safety-critical windows from the same 5,419
+val frames. For every frame we reconstruct the ego's future path from `annotations.json` ego poses,
+compute clearance = min xy distance from `future_unknown_gt` voxels to that path, and flag a window
+as *dangerous* when clearance < 2 m or any unknown voxel lies inside a 1.5 m path corridor at any
+forecast horizon. **301/5,419 windows (5.6%) are dangerous** (median clearance 0.57 m; 36 scenes).
+Over these 301 windows (1,204 frame-horizon pairs), G3b **misses 84.9% (91.0% conditional on
+GT-danger pairs)**, **predicts no unknown voxels at all in 54.2% of pairs**, and whenever it does
+emit voxels it **over-states clearance in 83.5% of cases** (median predicted clearance 8.18 m vs
+GT 0.63 m). Future-unknown IoU is 0.092 (recall 0.155 / precision 0.714); per-horizon IoU falls
+0.104→0.078 (recall 0.181→0.128). The deterministic-regression control does not fix it (miss 0.844,
+IoU 0.121, recall 0.235, empty 52.6%, optimistic 77.8%).
+
+| 301 dangerous windows (h=1..4 pooled) | G3b (flow) | G3-reg |
+|---|---|---|
+| danger-miss (all frame-horizon pairs) | 0.849 | 0.844 |
+| miss, conditional on GT-danger pairs | 0.910 | 0.905 |
+| prediction empty (pred_occ = 0) | 54.2% | 52.6% |
+| optimistic: pred clearance > gt clearance | 83.5% | 77.8% |
+| clearance error, median | 6.84 m | 7.23 m |
+| future-unknown IoU | 0.092 | 0.121 |
+| recall / precision | 0.155 / 0.714 | 0.235 / 0.694 |
+
+**Interpretation.** The average-case IoU (0.524) conceals the long tail: on the rare windows where
+unknown occupancy actually encroaches on the ego path, the oracle-input model mostly predicts
+nothing. This is the motivation for safety-critical data augmentation (danger-window mining +
+controlled augmentation) — not a claim that the current model is safe. **Caveat on metric
+definitions:** this future-unknown IoU (pred_occ vs future_unknown_gt) differs from the per-horizon
+IoU of the main table (pred4 vs four_state) and must not be compared numerically; a same-metric
+non-danger control sample (301 random non-danger windows) is being computed.
+
 **Observations.** (i) The oracle-input baseline predicts unknown occupancy at IoU 0.524 / Recall
 0.705 on 4 horizons (per-horizon IoU peaks at 0.528 at h4), with NLL 0.510 substantially better
 than chance (0.693 for a 50/50 prior) and ECE 0.121–0.132. (ii) Enlarging the training pool
@@ -296,6 +327,8 @@ trains 30+ epochs with no NaNs, OOM, or skipped batches.
   GO-only ablations are pending.
 - **Rare true-unknown classes.** Eval-only lidarseg rare classes are extremely sparse; per-class
   statistics are noisy.
+- **Long-tail danger windows.** On the 301 mined dangerous windows (5.6% of val) G3b misses 91% of
+  GT-danger frame-horizon pairs (54% empty predictions); the average-case metrics hide this.
 
 ### 7. Conclusion
 

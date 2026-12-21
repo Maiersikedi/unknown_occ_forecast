@@ -71,6 +71,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--device", default="cuda:2")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--use-all", action="store_true", help="不过滤 is_danger（用于非危险对照样本）")
     ap.add_argument("--clear-thresh", type=float, default=2.0)
     ap.add_argument("--margin", type=float, default=1.5)
     args = ap.parse_args()
@@ -84,7 +85,8 @@ def main():
     model.eval()
 
     danger = json.load(open(args.danger, encoding="utf-8"))
-    danger = [r for r in danger if r.get("is_danger")]
+    if not args.use_all:
+        danger = [r for r in danger if r.get("is_danger")]
     if args.limit > 0:
         danger = danger[: args.limit]
     print(f"[dangereval] danger frames: {len(danger)}")
