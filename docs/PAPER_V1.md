@@ -312,6 +312,33 @@ unknown occupancy near the path — not a claim that the current model is safe. 
 definitions:** future-unknown IoU (pred_occ vs future_unknown_gt) differs from the per-horizon IoU
 of the main table (pred4 vs four_state) and must not be compared numerically.
 
+**Danger-augmentation sweep (negative).** We then test whether oversampling mined danger windows
+into the training pool rescues the small-occupancy failure. Protocol: 1,500-frame pools (the
+largest that fits the node's shared-memory budget during the run) with danger share
+0/1/5/10/25% (0/15/75/150/375 windows), identical recipe (10 epochs × 600 samples, seed 0,
+early-stop on train total; best epochs 9/8/9/8/8). Evaluation: the 301 danger windows and val300.
+
+| danger share in 1,500-frame pool | 0% | 1% | 5% | 10% | 25% |
+|---|---|---|---|---|---|
+| danger_miss (all pairs) | 0.875 | 0.869 | 0.865 | 0.871 | 0.863 |
+| miss, conditional on GT-danger | 0.939 | 0.931 | 0.927 | 0.934 | 0.925 |
+| pred_empty | 0.594 | 0.587 | 0.594 | 0.586 | 0.608 |
+| future-unknown IoU (danger) | 0.0955 | 0.0962 | 0.0859 | 0.0938 | 0.0819 |
+| recall (danger) | 0.175 | 0.172 | 0.160 | 0.171 | 0.143 |
+| precision (danger) | 0.748 | 0.746 | 0.734 | 0.741 | 0.750 |
+| val300 IoU (h1) | 0.5118 | 0.5179 | 0.5137 | 0.5181 | 0.5156 |
+| val300 NLL (h1) | 0.539 | 0.646 | 0.751 | 0.573 | 0.638 |
+
+**Findings.** (i) No danger share produces a meaningful gain on the danger subset: miss moves by
+at most 1.2 points (0.875→0.863 at 25%; not dose-ordered — 10% is worse than 1%), future-unknown
+IoU/recall on danger windows do not improve (best IoU 0.0962 at 1% vs 0.0955 at 0%), and at 25%
+recall falls 0.175→0.143. (ii) val300 IoU improves slightly (+0.4–0.6 pt) but NLL deteriorates at
+every share (0.539→0.646/0.751/0.573/0.638), again without a dose-response. (iii) Single seed and
+no confidence intervals → the ≤1-point variations are within noise. **Conclusion:** naive random
+oversampling of mined danger windows does not fix the tiny-occupancy failure; targeting the actual
+error mode (1–20-voxel near-path slivers) with loss/uncertainty weighting or explicit small-object
+oversampling, plus multi-seed replication, remains to be tested.
+
 **Observations.** (i) The oracle-input baseline predicts unknown occupancy at IoU 0.524 / Recall
 0.705 on 4 horizons (per-horizon IoU peaks at 0.528 at h4), with NLL 0.510 substantially better
 than chance (0.693 for a 50/50 prior) and ECE 0.121–0.132. (ii) Enlarging the training pool
@@ -346,6 +373,10 @@ trains 30+ epochs with no NaNs, OOM, or skipped batches.
 - **Long-tail danger windows.** On the 301 mined dangerous windows (5.6% of val) G3b misses 91% of
   GT-danger frame-horizon pairs (54% empty predictions); the failure concentrates on 1–20-voxel
   unknown slivers near the path (after controlling GT size, danger ≈ control).
+- **Danger-window oversampling does not fix it.** In a 5-point sweep (0–25% danger windows in a
+  1,500-frame pool, single seed) danger miss moves ≤1.2 pt without dose-response and
+  future-unknown IoU/recall on danger windows do not improve; val300 NLL worsens. Targeted
+  (small-occupancy / loss-weighted) augmentation and multi-seed replication are untested.
 
 ### 7. Conclusion
 
@@ -400,15 +431,15 @@ classes and real rare-class evaluation is the immediate next stage.
    (github.com/Maiersikedi/unknown_occ_forecast, tag v0.1).
 7. **Ablation**: z1_norm / bootstrap / cfm_lr_scale / guards toggled individually — see C.1
    (all four completed).
+8. Danger-subset evaluation (301 mined val windows, size-stratified control) and
+   danger-augmentation sweep (0/1/5/10/25%, 1,500-frame pools) — negative result.
 
 **Remaining for a submission-ready paper**
-1. Ablation table: z1_norm / cfm_lr_scale / bootstrap / guards, each toggled (probe evidence
-   exists; needs a formal table).
-2. Multi-held-out classes (construction_vehicle / trailer / bicycle / motorcycle) for
+1. Multi-held-out classes (construction_vehicle / trailer / bicycle / motorcycle) for
    cross-class generalization.
-3. Real-unknown (lidarseg rare classes) eval-only section with explicit statistical caveats.
-4. Optional diffusion baseline (G3 extension) and Go/No-Go on S2 sensor input.
-5. Pre-submission re-check of concurrent work (TriO / SparseOccVLA / LOPR / FreeOcc / AGO / LOC).
+2. Real-unknown (lidarseg rare classes) eval-only section with explicit statistical caveats.
+3. Optional diffusion baseline (G3 extension) and Go/No-Go on S2 sensor input.
+4. Pre-submission re-check of concurrent work (TriO / SparseOccVLA / LOPR / FreeOcc / AGO / LOC).
 
 ## Appendix C.1 — Ablations: training recipe components
 
