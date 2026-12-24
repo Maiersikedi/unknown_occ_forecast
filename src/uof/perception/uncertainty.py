@@ -163,12 +163,13 @@ class PerceptionUncertainty(nn.Module):
         device = u.device
         losses = []
         for i, crop in enumerate(crops):
-            m = torch.as_tensor(np.asarray(crop["mask_local"], dtype=bool), device=device)
+            m_np = np.asarray(crop["mask_local"], dtype=bool)
+            m = torch.as_tensor(m_np, device=device)
             bbox = crop["bbox"]
             u_r = u[bbox][m].mean()
             pv = prob_grid[i][bbox][m].detach().float()
             gv = torch.as_tensor(
-                np.asarray(gt_fut)[bbox][m], device=device, dtype=torch.float32
+                np.asarray(gt_fut)[bbox][m_np], device=device, dtype=torch.float32
             )
             t_r = (pv - gv).abs().mean()
             losses.append((u_r - t_r) ** 2)
