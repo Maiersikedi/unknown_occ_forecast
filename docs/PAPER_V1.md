@@ -254,6 +254,22 @@ calibration or conditioning signal**; the G2 gate is *not passed*, and the claim
 uncertainty as conditioning" remains unsupported until the channel is redesigned with
 error/coverage-rate supervision at region granularity.
 
+**G2-fix attempt — region-level risk supervision (partial).** Following the negative G2 result we
+replaced the uncertainty target with a *risk* target: for each region r, the region-mean
+$u_r=\mathrm{mean}(\rho)$ over the region voxels (the same $\bar\rho_r$ that enters the
+conditioning) is regressed to $t_r=\mathrm{mean}|p^{fut}_{h1}-gt^{fut}_{h1}|$ over the same voxels
+(detached; the model's own horizon-1 future prediction error), $L_{risk}=\mathrm{mean}_r(u_r-t_r)^2$
+(`unc_risk_weight 1.0`, `lambda_unc 0`). Protocol: the 1,500-frame pool, 10 epochs × 600 (same
+budget as the d1500 baseline). Result (val250, 274–305 regions): region-level Spearman goes
+**−0.197 (d1500_r00 baseline) → +0.120** (G3b on the same frames: −0.156); the uncertainty no
+longer collapses (mean 0.317, std 0.077 vs 0.027/0.020) and the lowest-unc quintile has error
+0.420 vs 0.494 in the highest (intermediate boxes non-monotonic: box3 0.512). However, downstream
+the gain is not realised: val300 IoU 0.5214 vs 0.5118 (d1500 baseline), but NLL 0.6025 vs 0.5392,
+ECE 0.1599 vs 0.1718, tsc 0.698 vs 0.768; and the danger subset gets *worse* (miss 0.883 vs
+0.875, IoU 0.062 vs 0.0955, recall 0.121 vs 0.175). So risk supervision makes the channel carry
+weak predictive information about future error, but "uncertainty as conditioning" still shows no
+benefit downstream; the G2 gate remains open.
+
 **G3 — flow matching vs deterministic regression (mixed).** With the same pool (3k), schedule
 (24 ep, 600/ep) and initialisation (resume R1), a deterministic regression head (MLP(c) → ẑ1 with
 L2 to z1; single forward at inference) reaches IoU 0.5112 / Recall 0.7211 / Precision 0.6457 /
@@ -362,8 +378,9 @@ trains 30+ epochs with no NaNs, OOM, or skipped batches.
   under sensor noise.
 - **Future GT conventions.** Cam4DOcc-v1 (axis-aligned inflation, static GO approximation)
   introduces smearing/rotation error for moving objects.
-- **Perception-uncertainty channel not usable (G2).** The channel learns salience, not risk; the
-  "perception uncertainty as conditioning" claim is unsupported until redesigned.
+- **Perception-uncertainty channel (G2).** Original target learns salience, not risk; a
+  risk-supervised variant (region-level future-error target) flips region Spearman −0.197→+0.120
+  but yields no downstream gain (danger IoU .062 vs .0955; NLL worse). Claim still unsupported.
 - **Flow matching not justified on point metrics (G3).** Its value must be argued on multimodal
   coverage; we report the mixed result rather than hiding it.
 - **Single held-out class.** S1 isolates construction_vehicle; multi-held-out generalization and
@@ -433,6 +450,8 @@ classes and real rare-class evaluation is the immediate next stage.
    (all four completed).
 8. Danger-subset evaluation (301 mined val windows, size-stratified control) and
    danger-augmentation sweep (0/1/5/10/25%, 1,500-frame pools) — negative result.
+9. G2-fix attempt: region-level risk supervision — region Spearman −0.197→+0.120 (weak),
+   downstream no benefit (danger IoU .062 vs .0955; NLL .603 vs .539).
 
 **Remaining for a submission-ready paper**
 1. Multi-held-out classes (construction_vehicle / trailer / bicycle / motorcycle) for
