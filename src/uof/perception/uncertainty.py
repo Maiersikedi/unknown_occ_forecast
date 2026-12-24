@@ -15,6 +15,7 @@ motion_feat (L,))。
 
 from __future__ import annotations
 
+import numpy as np
 import torch
 import torch.nn as nn
 
@@ -138,6 +139,42 @@ class PerceptionUncertainty(nn.Module):
             return (bce * w).sum() / (w.sum() + 1e-6)
         err = (percep_unc.squeeze(0) - target) ** 2  # (X, Y, Z)
         return (err * w).sum() / (w.sum() + 1e-6)
+
+    def region_risk_loss(
+        self,
+        feat: torch.Tensor,
+        prob_grid: torch.Tensor,
+        gt_fut: np.ndarray,
+        crops: list,
+    ) -> torch.Tensor:
+        """G2 修复：区域级风险监督（把不确定性监督目标换成未来预测误差）。
+
+        原 MSE 目标 |p_unk − unknown_gt| 是当前帧感知误差的代理，模型收敛后
+        目标趋 0，区域级 Spearman = −0.23（学成显著性而非风险）。这里改为：
+          对每个区域 r:
+            u_r = mean(percep_unc over 该区域 voxels)   [有梯度]
+            t_r = mean(|prob_grid_r − future_unknown_gt_r|)  [detached 软标签]
+            loss_r = (u_r − t_r)^2
+          loss = mean_r loss_r
+        prob_grid: (R, X, Y, Z) 的 future 预测概率（torch.sigmoid(logits_k)）。
+        """
+        percep_unc, _ = self.forward(feat)  # (1,X,Y,Z)
+        u = percep_unc[0]
+        device = u.device
+        losses = []
+        for i, crop in enumerate(crops):
+            m = torch.as_tensor(np.asarray(crop["mask_local"], dtype=bool), device=device)
+            bbox = crop["bbox"]
+            u_r = u[bbox][m].mean()
+            pv = prob_grid[i][bbox][m].detach().float()
+            gv = torch.as_tensor(
+                np.asarray(gt_fut)[bbox][m], device=device, dtype=torch.float32
+            )
+            t_r = (pv - gv).abs().mean()
+            losses.append((u_r - t_r) ** 2)
+        if not losses:
+            return u.sum() * 0.0
+        return torch.stack(losses).mean()
 
     def _modulation_weight(
         self, X: int, Y: int, Z: int, mask: torch.Tensor, device: torch.device

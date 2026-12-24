@@ -160,7 +160,7 @@ def fit(
     n_skipped_total = 0
     for ep in range(epochs):
         acc = {"fm": 0.0, "occ": 0.0, "temp": 0.0, "unc": 0.0, "cls": 0.0,
-               "total": 0.0}
+               "unc_risk": 0.0, "total": 0.0}
         n_batch = 0
         n_reg = 0
         n_skipped = 0
@@ -185,8 +185,8 @@ def fit(
             step += 1
             n_batch += 1
             n_reg += int(losses.get("n_with_regions", 0))
-            for k in ("fm", "occ", "temp", "unc", "cls"):
-                acc[k] += float(losses[k])
+            for k in ("fm", "occ", "temp", "unc", "cls", "unc_risk"):
+                acc[k] += float(losses.get(k, 0.0))
             acc["total"] += float(losses["total"].item())
 
         if sched is not None:
@@ -212,7 +212,8 @@ def fit(
         print(
             f"[fit] epoch {ep + 1}/{epochs} total={acc['total']:.4f} "
             f"fm={acc['fm']:.4f} occ={acc['occ']:.4f} temp={acc['temp']:.4f} "
-            f"unc={acc['unc']:.4f} cls={acc['cls']:.4f}"
+            f"unc={acc['unc']:.4f} cls={acc['cls']:.4f} "
+            f"unc_risk={acc.get('unc_risk', 0.0):.4f}"
         )
 
     return {

@@ -215,6 +215,9 @@ def _scene_losses(
     )
     Tf = float(T_fut)
     zero = torch.zeros((), device=device)
+    # G2 修复：区域级风险监督（unc_risk_weight>0 时启用；默认 0 = 原行为）
+    risk_w = float(cfg.get("unc_risk_weight", 0.0))
+    unc_risk = zero.clone()
 
     unc_l = model.uncertainty.uncertainty_loss(
         per["feat"],
@@ -270,15 +273,20 @@ def _scene_losses(
                 logits_k = model.decoder(z1, {"crops": crops}, grid_cfg)
             occ = occ + _occ_loss(logits_k, crops, gt_fut, device)
             prob_grids.append(torch.sigmoid(logits_k))
+            if risk_w > 0 and k == 1:
+                unc_risk = model.uncertainty.region_risk_loss(
+                    per["feat"], torch.sigmoid(logits_k), gt_fut, crops
+                )
         fm, occ, temp = fm / Tf, occ / Tf, _temp_loss(prob_grids)
 
     geo = lam_geo * zero
     total = (
         lam_fm * fm + lam_occ * occ + lam_temp * temp
-        + geo + lam_unc * unc_l + lam_cls * cls_l
+        + geo + lam_unc * unc_l + risk_w * unc_risk + lam_cls * cls_l
     )
     return {
         "fm": fm, "occ": occ, "temp": temp, "geo": geo, "unc": unc_l, "cls": cls_l,
+        "unc_risk": unc_risk,
         "total": total, "n_regions": per["n_regions"], "crops": crops,
     }
 
@@ -329,8 +337,9 @@ def compute_losses(
     n_valid = max(n_scenes, 1)
     n_region = max(n_with_regions, 1)
 
-    out: Dict = {"fm": 0.0, "occ": 0.0, "temp": 0.0, "geo": 0.0, "unc": 0.0, "cls": 0.0}
-    for key in ("fm", "occ", "temp", "unc", "cls"):
+    out: Dict = {"fm": 0.0, "occ": 0.0, "temp": 0.0, "geo": 0.0, "unc": 0.0, "cls": 0.0,
+                 "unc_risk": 0.0}
+    for key in ("fm", "occ", "temp", "unc", "cls", "unc_risk"):
         out[key] = float(sum(r[key].item() for r in per_scene)) / (
             n_region if key in ("fm", "occ", "temp") else n_valid
         )
