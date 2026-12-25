@@ -63,6 +63,20 @@ def _is_val_frame(scene_id: str, val_entries) -> bool:
     return False
 
 
+def _manifest_held_out(d: pathlib.Path):
+    """从 manifest.json 读 held-out 类名（meta.held_out 或顶层 held_out）。"""
+    import json as _json
+    mp = d / "manifest.json"
+    if not mp.exists():
+        return None
+    try:
+        m = _json.loads(mp.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    h = m.get("held_out") or (m.get("meta", {}) or {}).get("held_out")
+    return h if isinstance(h, str) and h else None
+
+
 def load_dataset_dir(
     dataset_dir: str,
     val_split: Optional[str] = None,
@@ -100,6 +114,15 @@ def load_dataset_dir(
             sc.meta["history_semantics"] = np.asarray(z["history_semantics"])
         scenes.append(sc)
 
+    # BUGFIX: 把数据集的 held-out 类写进每个 scene 的 meta（perceive 需要用它
+    # 重算 four_state / unknown_gt；此前 load_dataset_dir 从不设置 → model.perceive
+    # 的 sc.meta.get("held_out_class", 9) 永远拿到默认 9=trailer）。
+    _ho = _manifest_held_out(d)
+    if _ho is not None:
+        from uof.io.occ3d_loader import OCC3D_CLASSES
+        _hidx = OCC3D_CLASSES.index(_ho)
+        for _s in scenes:
+            _s.meta["held_out_class"] = _hidx
     val_ids = _load_val_ids(d, val_split)
     train = [s for s in scenes if not _is_val_frame(s.meta["scene_id"], val_ids)]
     val = [s for s in scenes if _is_val_frame(s.meta["scene_id"], val_ids)]
