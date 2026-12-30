@@ -168,3 +168,47 @@ cut-in（切入）、crossing（横穿）、鬼探头（遮挡后突现）、施
 5. 在 destroy actor 之后再调 `get_transform()` → RuntimeError（meta 要在 destroy 前写）
 6. 服务器上 `dataset` 的 `manifest.json` **必须**带 `held_out` 字段（见 §5）
 7. `load_world` 超时：用 `client.get_world()`，别反复 load
+
+
+---
+
+## 8. 排障：常见「指令用不了」的两种情况（2026-12-30 实测）
+
+### 8.1 `ModuleNotFoundError: No module named 'carla'`
+bundled Python 被发现被重置过（之前装的 carla 包没了）。重装本机 wheel（不用联网）：
+```powershell
+$py = "C:\Users\Mkd\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
+& $py -m pip install --no-deps "C:\carla\PythonAPI\carla\dist\carla-0.9.16-cp312-cp312-win_amd64.whl"
+& $py -c "import carla; print('carla import OK')"
+```
+`run_pipeline.ps1` 里已经内置了这个检查+自动重装。
+
+### 8.2 在 WSL bash 里敲 PowerShell 命令 → 语法错
+`$py = "..."`、`Start-Process`、`-ArgumentList` 都是 PowerShell 语法，WSL bash 不认。
+**两条路都行**：
+
+- **Windows（PowerShell / Windows Terminal）一键跑**：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File C:\carla\scripts\run_pipeline.ps1 -Frames 40 -SeqOut C:\carla\seq2 -UofOut C:\carla\uof2
+  ```
+- **WSL 里**（调用 Windows 的 powershell.exe）：
+  ```bash
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\carla\scripts\run_pipeline.ps1' -Frames 40 -SeqOut 'C:\carla\seq2' -UofOut 'C:\carla\uof2'
+  ```
+  （2026-12-30 已实测：WSL 里跑这条 → 产出 `C:\carla\uof_wsl\uof_0005.npz`）
+
+`run_pipeline.ps1` 做：停旧 server → 启 server（等 2000 端口）→ 检查/重装 carla 包 → verify →
+capture → convert → 停 server。参数：`-Frames`（帧数）、`-Dt`、`-SeqOut`、`-UofOut`、`-T0`。
+
+### 8.3 手动分步（server 已在运行时）
+```powershell
+$py = "C:\Users\Mkd\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
+& $py C:\carla\scripts\carla_verify.py --out C:\carla\verify_sync.npz
+& $py C:\carla\scripts\carla_capture_seq.py --frames 60 --dt 0.1 --out C:\carla\seq2
+& $py C:\carla\scripts\carla_seq_to_uof.py --seq C:\carla\seq2 --out C:\carla\uof2 --t0 5
+```
+（server 没起时先：`Start-Process C:\carla\CarlaUE4.exe -ArgumentList "-quality-level=Low","-RenderOffScreen","-ResX=800","-ResY=600" -WorkingDirectory C:\carla`，等 60-90 秒）
+
+### 8.4 已验证的一次输出（参考）
+`C:\carla\uof_run\uof_0005.npz`（40 帧 seq 转）：`unknown_t0=981`，
+`future_unknown=[918,963,1084,1060]`，class hist `{0:981, 4:177, 11:7502, 13:5399, 14:364, 15:6791, 16:416, 17:618370}`。
