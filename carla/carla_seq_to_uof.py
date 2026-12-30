@@ -195,7 +195,7 @@ def main():
         future_unknown_gt=fut.astype(np.uint8),
         history_semantics=hist.astype(np.int16),
         mask_camera=np.ones(sem0.shape, dtype=bool),
-        ego_poses=np.asarray(rec0["ego_T"], dtype=np.float64),
+        # 注意: 不要写 ego_poses —— SceneData 要求 (N,7) 位姿格式，4x4 会炸 load_dataset_dir
     )
     (out / "manifest.json").write_text(json.dumps({"held_out": args.held_out, "n_frames": 1}))
     print(f"[conv] saved uof_{i0:04d}.npz  unknown_t0={int((fs==3).sum())} "
