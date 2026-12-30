@@ -9,7 +9,7 @@
 
 说明：
   * 约 2Hz 采样（墙钟每 0.5 s 存一帧完整的 6 相机帧）→ 转换时 --future-step 1
-    （因为文件本身已经是 2Hz，不需要再每 5 帧取 1）
+  * 相机偏移按 **hero 车的 bounding box 自适应**（cybertruck 比 model3 大，固定偏移会把相机埋进车体）
   * 输出与 carla_capture_seq.py 同格式：frame_XXXX.npz：{CAM}_sem/{CAM}_dep/{CAM}_T/ego_T/ego_translation
   * 不会 kill 你的车/模拟器；Ctrl+C 退出（只是停止采样）
 """
@@ -20,14 +20,24 @@ import time
 
 import numpy as np
 
-CAMS = {
-    "FRONT": (1.7, 0.0, 1.6, 0.0),
-    "FRONT_RIGHT": (1.5, -0.5, 1.6, -90.0),
-    "FRONT_LEFT": (1.5, 0.5, 1.6, 90.0),
-    "BACK": (-1.9, 0.0, 1.6, 180.0),
-    "BACK_RIGHT": (-1.5, -0.5, 1.6, -135.0),
-    "BACK_LEFT": (-1.5, 0.5, 1.6, 135.0),
-}
+CAMS_ORDER = ["FRONT", "FRONT_RIGHT", "FRONT_LEFT", "BACK", "BACK_RIGHT", "BACK_LEFT"]
+
+
+def rig_from_bbox(hero):
+    """按车辆 bounding box 算 6 相机挂点 (x,y,z,yaw)。"""
+    bb = hero.bounding_box
+    cx = bb.location.x
+    cz = bb.location.z
+    ex, ey, ez = bb.extent.x, bb.extent.y, bb.extent.z
+    z = cz + ez + 0.45          # 车顶上方 0.45m
+    return {
+        "FRONT": (cx + ex + 0.6, 0.0, z, 0.0),
+        "FRONT_RIGHT": (cx + ex * 0.4, -(ey + 0.5), z, -90.0),
+        "FRONT_LEFT": (cx + ex * 0.4, (ey + 0.5), z, 90.0),
+        "BACK": (cx - ex - 0.6, 0.0, z, 180.0),
+        "BACK_RIGHT": (cx - ex * 0.4, -(ey + 0.5), z, -90.0),
+        "BACK_LEFT": (cx - ex * 0.4, (ey + 0.5), z, 90.0),
+    }
 
 
 def main():
@@ -55,10 +65,14 @@ def main():
     if hero is None:
         raise RuntimeError("没找到 hero 车 —— 先起 manual_control.py（--rolename 默认 hero），再跑本脚本")
 
+    cams = rig_from_bbox(hero)
+    print("[hero-capture] hero:", hero.type_id, "bbox extent:", hero.bounding_box.extent, flush=True)
+
     sensors = {}
     bp_sem = world.get_blueprint_library().find("sensor.camera.semantic_segmentation")
     bp_dep = world.get_blueprint_library().find("sensor.camera.depth")
-    for name, (x, y, z, yaw) in CAMS.items():
+    for name in CAMS_ORDER:
+        x, y, z, yaw = cams[name]
         tf = carla.Transform(carla.Location(x=x, y=y, z=z), carla.Rotation(yaw=yaw))
         for kind, bp in (("sem", bp_sem), ("dep", bp_dep)):
             b = bp
@@ -67,7 +81,7 @@ def main():
             b.set_attribute("fov", "90")
             sensors[(name, kind)] = world.spawn_actor(b, tf, attach_to=hero)
 
-    frames = {}  # frame_id -> {key: img}
+    frames = {}
 
     def make_cb(name, kind):
         def cb(img):
@@ -79,8 +93,8 @@ def main():
 
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    meta = {"cams": {n: {"width": args.width, "height": args.height, "fov": 90} for n in CAMS},
-            "frames": [], "dt": args.period, "source": "manual_control_hero"}
+    meta = {"cams": {n: {"width": args.width, "height": args.height, "fov": 90} for n in CAMS_ORDER},
+            "frames": [], "dt": args.period, "source": "manual_control_hero", "hero": hero.type_id}
     saved = 0
     t0 = time.time()
     last_save = 0.0
@@ -91,14 +105,13 @@ def main():
                 break
             now = time.time()
             if now - last_save >= args.period:
-                # take newest complete frame
                 complete = [fid for fid, d in frames.items()
-                            if fid > last_fid and len(d) == len(CAMS) * 2]
+                            if fid > last_fid and len(d) == len(CAMS_ORDER) * 2]
                 if complete:
                     fid = max(complete)
                     d = frames[fid]
                     rec = {}
-                    for name in CAMS:
+                    for name in CAMS_ORDER:
                         sem = np.frombuffer(d[f"{name}_sem"].raw_data, dtype=np.uint8).reshape(
                             (args.height, args.width, 4))[:, :, 2].copy()
                         bgra = np.frombuffer(d[f"{name}_dep"].raw_data, dtype=np.uint8).reshape(
@@ -115,7 +128,7 @@ def main():
                     np.savez_compressed(out / f"frame_{saved:04d}.npz", **rec)
                     meta["frames"].append({"idx": saved, "frame": int(fid),
                                            "ego": rec["ego_translation"].tolist(),
-                                           "timestamp": float(d[f"{list(CAMS)[0]}_sem"].timestamp)})
+                                           "timestamp": float(d[f"{list(CAMS_ORDER)[0]}_sem"].timestamp)})
                     saved += 1
                     last_save = now
                     last_fid = fid
