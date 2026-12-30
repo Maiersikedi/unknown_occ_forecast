@@ -69,7 +69,7 @@ def main():
                 sc.features = None
                 continue
             crops = per["crops"]
-            c_b = make_horizon_cond(crops, per["motion_feat"], 1, T_fut, d_latent, device)
+            c_b = make_horizon_cond(crops, per["motion_feat"], 1, T_fut, d_latent, device, region_ctx=per.get("region_ctx"))
             z0 = _z0_fn(cfg, device)((n_regions, d_latent))
             z1 = euler_sample(model.cfm, z0, c_b, n_steps=flow_steps)
             grid_cfg = {"grid_size": tuple(sc.semantics.shape)}

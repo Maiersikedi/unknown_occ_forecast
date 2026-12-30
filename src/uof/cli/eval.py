@@ -149,7 +149,7 @@ def evaluate_scene(model, sc, cfg, device) -> dict:
         elif str(cfg.get("forecast_mode", "flow")) == "regression":
             # G3 确定性回归：单次前向 z_hat = MLP(c) → 解码（无采样随机性；
             # K 样本退化为同一样本，cov/div 不适用，报告时注明）。
-            c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device)
+            c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device, region_ctx=per.get("region_ctx"))
             z_hat = model.reg_head(c_b)
             logits_k = model.decoder(z_hat, {"crops": crops}, grid_cfg)
             combined_logits = model.decoder.combine(logits_k)  # (X,Y,Z)
@@ -157,7 +157,7 @@ def evaluate_scene(model, sc, cfg, device) -> dict:
             pred_occ = prob_grid > 0.5
             samples_np = np.repeat(pred_occ[None], K, axis=0)
         else:
-            c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device)
+            c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device, region_ctx=per.get("region_ctx"))
             # 主干单样本：euler_sample（共享 v_θ，条件含 horizon_fraction）
             z0 = _z0_fn(cfg, device)((n_regions, d_latent))
             z1 = euler_sample(model.cfm, z0, c_b, n_steps=flow_steps)
@@ -187,6 +187,12 @@ def evaluate_scene(model, sc, cfg, device) -> dict:
         gt4_list.append(gt4)
 
         iou, rec, prec = unknown_iou(pred4, gt4)
+        # P0-1 fix: 纯未来未知占据指标 —— pred_occ vs future_unknown_gt[k]
+        # （旧 iou/recall/precision 是 pred4 vs 当前帧 four_state，含当前帧分类成分）
+        _ftp = int((pred_occ & gt_fut).sum())
+        _ffp = int((pred_occ & ~gt_fut).sum())
+        _ffn = int((~pred_occ & gt_fut).sum())
+        _fu = _ftp + _ffp + _ffn
         cov_div = coverage_diversity(samples_np, gt_fut)
         nll_res = _nll_eval(combined_logits, prob_grid, gt_fut, per["percep_unc"],
                             bins_mode=str(cfg.get("unc_bins", "lin")))
@@ -195,6 +201,10 @@ def evaluate_scene(model, sc, cfg, device) -> dict:
             "cov": float(cov_div["cov"]), "div": float(cov_div["div"]),
             "nll": nll_res["nll"], "ece": nll_res["ece"],
             "gt_unknown": int(gt_fut.sum()), "pred_occ_unknown": int(pred_occ.sum()),
+            "future_tp": _ftp, "future_fp": _ffp, "future_fn": _ffn,
+            "future_iou": (float(_ftp) / _fu) if _fu > 0 else None,
+            "future_recall": (float(_ftp) / (_ftp + _ffn)) if (_ftp + _ffn) > 0 else None,
+            "future_precision": (float(_ftp) / (_ftp + _ffp)) if (_ftp + _ffp) > 0 else None,
         }
 
     tsc = float(temporal_consistency(pred_occ_seq))
@@ -203,12 +213,16 @@ def evaluate_scene(model, sc, cfg, device) -> dict:
         bins={"range_edges": [float(e) for e in (cfg.get("range_edges") or [])]},
         grid_cfg=scene_grid_cfg(sc),
     )
+    _ho = int(sc.meta.get("held_out_class", 9))
     return {
         "scene_id": str(sc.meta.get("scene_id", "?")),
         "n_regions": n_regions,
         "per_horizon": per_horizon,
         "tsc": tsc,
         "stratified": strat,
+        # P0-C: unknown 的构成（当前帧）：GO (sem==0) vs held-out 类
+        "unknown_gt_go": int((sc.semantics == 0).sum()),
+        "unknown_gt_heldout": int((sc.semantics == _ho).sum()),
     }
 
 
@@ -226,11 +240,26 @@ def _aggregate(per_scene: list) -> dict:
             vals = [r["per_horizon"].get(h, {}).get(key) for r in per_scene]
             vals = [v for v in vals if v is not None]
             agg_p[h][key] = float(np.mean(vals)) if vals else None
+        # P0-1: 纯未来未知 micro 指标（TP/FP/FN 汇总）与 GT-nonempty 均值
+        rows_h = [r["per_horizon"].get(h, {}) for r in per_scene]
+        tps = sum(int(x.get("future_tp", 0) or 0) for x in rows_h)
+        fps = sum(int(x.get("future_fp", 0) or 0) for x in rows_h)
+        fns = sum(int(x.get("future_fn", 0) or 0) for x in rows_h)
+        tot = tps + fps + fns
+        agg_p[h]["future_micro_iou"] = (tps / tot) if tot > 0 else None
+        agg_p[h]["future_micro_recall"] = (tps / (tps + fns)) if (tps + fns) > 0 else None
+        agg_p[h]["future_micro_precision"] = (tps / (tps + fps)) if (tps + fps) > 0 else None
+        ne = [x.get("future_iou") for x in rows_h
+              if (x.get("gt_unknown", 0) or 0) > 0 and x.get("future_iou") is not None]
+        agg_p[h]["future_mean_iou_gt_nonempty"] = float(np.mean(ne)) if ne else None
+        agg_p[h]["n_scenes_gt_nonempty"] = len(ne)
     return {
         "horizons": horizons,
         "per_horizon": agg_p,
         "tsc": float(np.mean([r["tsc"] for r in per_scene])),
         "n_regions_mean": float(np.mean([r["n_regions"] for r in per_scene])),
+        "unknown_gt_go_mean": float(np.mean([r.get("unknown_gt_go", 0) for r in per_scene])),
+        "unknown_gt_heldout_mean": float(np.mean([r.get("unknown_gt_heldout", 0) for r in per_scene])),
     }
 
 

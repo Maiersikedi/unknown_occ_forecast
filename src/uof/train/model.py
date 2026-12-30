@@ -54,8 +54,11 @@ class UOFTrainableModel(nn.Module):
         self.uncertainty = PerceptionUncertainty(d_feat=self.d_feat)
 
         # 条件维度：make_cond 的 3 标量槽 + motion_feat(L=2*C'+2) + d_latent 占位段
+        # P0-2 fix: cfg["region_context"]=True 时追加 23 维区域 context (C'+7)
+        self.use_region_context = bool(cfg.get("region_context", False))
         L = 2 * self.d_feat + 2
-        self.d_cond = 3 + L + self.d_latent
+        self.d_ctx = (self.d_feat + 7) if self.use_region_context else 0
+        self.d_cond = 3 + L + self.d_latent + self.d_ctx
 
         # 预测段
         self.region_encoder = RegionEncoder(
@@ -194,7 +197,7 @@ class UOFTrainableModel(nn.Module):
                     thresh=0.5,
                     region_meta={"percep_unc": unc_np},
                 )
-        return {
+        out = {
             "feat": feat,
             "logits4": logits4,
             "p_unknown": p_unknown,
@@ -207,3 +210,7 @@ class UOFTrainableModel(nn.Module):
             "n_regions": n_regions,
             "crops": crops,
         }
+        if self.use_region_context and n_regions > 0:
+            from uof.train.losses import build_region_context
+            out["region_ctx"] = build_region_context(out)
+        return out

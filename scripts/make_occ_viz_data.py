@@ -69,7 +69,7 @@ def main():
             grid_cfg = {"grid_size": tuple(sc.semantics.shape)}
             preds = {}
             for k in range(1, T_fut + 1):
-                c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device)
+                c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device, region_ctx=per.get("region_ctx"))
                 z0 = _z0_fn(cfg, device)((int(per["n_regions"]), d_latent))
                 z1 = euler_sample(model.cfm, z0, c_b, n_steps=flow_steps)
                 logits_k = model.decoder(z1, {"crops": crops}, grid_cfg)

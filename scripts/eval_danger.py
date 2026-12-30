@@ -127,13 +127,13 @@ def main():
                 if n_regions == 0:
                     pred_occ = np.zeros(sc.semantics.shape, dtype=bool)
                 elif str(cfg.get("forecast_mode", "flow")) == "regression":
-                    c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device)
+                    c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device, region_ctx=per.get("region_ctx"))
                     z_hat = model.reg_head(c_b)
                     logits = model.decoder(z_hat, {"crops": crops}, grid_cfg)
                     comb = model.decoder.combine(logits)
                     pred_occ = (torch.sigmoid(comb).detach().cpu().numpy() > 0.5)
                 else:
-                    c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device)
+                    c_b = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d_latent, device, region_ctx=per.get("region_ctx"))
                     z0 = _z0_fn(cfg, device)((n_regions, d_latent))
                     z1 = euler_sample(model.cfm, z0, c_b, n_steps=flow_steps)
                     logits = model.decoder(z1, {"crops": crops}, grid_cfg)

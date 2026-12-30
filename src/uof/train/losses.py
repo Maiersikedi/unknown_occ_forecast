@@ -41,6 +41,48 @@ from uof.forecast.conditioning import make_cond
 # --------------------------------------------------------------------------- #
 # 条件构造（占位槽复用为 horizon_fraction）
 # --------------------------------------------------------------------------- #
+def build_region_context(per: Dict) -> "torch.Tensor | None":
+    """P0-2 fix — 区域级 context（给 CFM 条件用）。
+
+    之前 make_horizon_cond 的条件 c = [rho_bar, frac, k/T_fut, motion_feat(34),
+    zeros(16)]：per-region 只有 3 个标量，没有区域内容/几何 → CFM 只能学 z 的
+    边际分布（平均形状），无法区分不同区域。
+
+    这里给每个区域补 23 维 context（cfg["region_context"]=True 时启用）：
+      * feat_mean   : 区域 voxels 上 feat 的均值 (C'=16)
+      * size_norm   : (sx/X, sy/Y, sz/Z)                 (3)
+      * center_norm : bbox 中心归一化到 [-1,1]^3          (3)
+      * mean_unknown_prob : 区域平均未知概率               (1)
+    输入 per 需含 "feat"(C',X,Y,Z) torch 与 "crops"（extract_regions 产出）。
+
+    Returns:
+        (n_regions, 23) torch.Tensor（带梯度，接在 make_horizon_cond 的 c 末尾）。
+    """
+    n = int(per.get("n_regions", 0) or 0)
+    if n == 0:
+        return None
+    feat = per["feat"]                # (C', X, Y, Z)
+    C, X, Y, Z = feat.shape
+    rows = []
+    for crop in per["crops"]:
+        m_np = np.asarray(crop["mask_local"], dtype=bool)
+        m = torch.as_tensor(m_np, device=feat.device).reshape(-1)
+        sl = crop["bbox"]
+        fb = feat[:, sl[0], sl[1], sl[2]]          # (C', sx, sy, sz)
+        fm = fb.reshape(C, -1)[:, m].mean(dim=1)   # (C',) 区域特征均值
+        sx, sy, sz = crop["size"]
+        sn = torch.tensor([sx / X, sy / Y, sz / Z], device=feat.device, dtype=feat.dtype)
+        (x0, x1), (y0, y1), (z0, z1) = crop["bounds"]
+        cn = torch.tensor(
+            [(x0 + x1) / X * 2.0 - 1.0, (y0 + y1) / Y * 2.0 - 1.0, (z0 + z1) / Z * 2.0 - 1.0],
+            device=feat.device, dtype=feat.dtype,
+        )
+        mu = torch.tensor([float(crop.get("mean_unknown_prob", 0.0) or 0.0)],
+                          device=feat.device, dtype=feat.dtype)
+        rows.append(torch.cat([fm, sn, cn, mu]))
+    return torch.stack(rows)
+
+
 def make_horizon_cond(
     crops: List[dict],
     motion_feat: np.ndarray,
@@ -48,6 +90,7 @@ def make_horizon_cond(
     T_fut: int,
     d_latent: int,
     device: torch.device,
+    region_ctx=None,
 ) -> torch.Tensor:
     """逐区域构造 horizon 条件向量，形如 (B, d_cond)。
 
@@ -73,11 +116,17 @@ def make_horizon_cond(
         c[2] = float(k) / float(T_fut)  # 占位槽 -> horizon_fraction
         rows.append(c)
     if not rows:
+        extra = 0 if region_ctx is None else int(region_ctx.shape[-1])
         return torch.empty(
-            0, 3 + int(motion_feat.shape[0]) + int(d_latent),
+            0, 3 + int(motion_feat.shape[0]) + int(d_latent) + extra,
             device=device, dtype=torch.float32,
         )
-    return torch.from_numpy(np.stack(rows)).to(device)  # (B, d_cond)
+    cb = torch.from_numpy(np.stack(rows)).to(device)  # (B, d_cond 基础)
+    if region_ctx is not None:
+        # P0-2 fix：条件追加区域 context（feat 池化/几何/mean_unknown_prob）
+        rc = torch.as_tensor(region_ctx, device=device, dtype=cb.dtype)
+        cb = torch.cat([cb, rc], dim=-1)
+    return cb
 
 
 # --------------------------------------------------------------------------- #
@@ -248,7 +297,8 @@ def _scene_losses(
             # 目标端：区域 bbox 内未来占据真值 -> z1（端到端可微）
             z1 = model.region_encoder(crops, gt_fut)
             c_b = make_horizon_cond(
-                crops, per["motion_feat"], k, T_fut, int(cfg["latent"]), device
+                crops, per["motion_feat"], k, T_fut, int(cfg["latent"]), device,
+                region_ctx=per.get("region_ctx"),
             )
             if forecast_mode == "regression":
                 # G3 确定性回归：z_hat = MLP(c) 直接回归 z1（目标 detach），

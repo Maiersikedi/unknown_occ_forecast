@@ -69,7 +69,7 @@ def main():
                     if n == 0:
                         pred = np.zeros(gt.shape, dtype=bool)
                     else:
-                        cb = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d, dev)
+                        cb = make_horizon_cond(crops, per["motion_feat"], k, T_fut, d, dev, region_ctx=per.get("region_ctx"))
                         z0 = _z0_fn(cfg, dev)((n, d))
                         z1 = euler_sample(model.cfm, z0, cb, n_steps=flow_steps)
                         lg = model.decoder(z1, {"crops": crops}, grid)
